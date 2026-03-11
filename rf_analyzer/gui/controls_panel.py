@@ -1,4 +1,8 @@
+from __future__ import annotations
+
 import streamlit as st
+
+import rf_analyzer  # noqa: F401 — triggers bootstrap so block files exist on disk
 
 
 DEFAULT_CONTROLS = {
@@ -70,93 +74,36 @@ def _source_input_label(source_type: str) -> str:
 
 
 def render_controls() -> dict:
+	"""Render the Settings Panel for the currently selected block.
+
+	Looks up the selected block from st.session_state["selected_block_id"].
+	If a block is selected, delegates to its render_controls() method.
+	If no block is selected, shows a placeholder message.
+	Returns the legacy controls dict for backward compatibility with
+	main_window.py (which will be replaced in P1-12).
+	"""
+	from rf_analyzer.chain.manager import ChainManager
+
 	content_col = _begin_section("Settings")
 	with content_col:
-		cols = st.columns(6)
+		selected_id = st.session_state.get("selected_block_id")
 
-		with cols[0]:
-			st.markdown("**Bit Source**")
-			st.selectbox(
-				"Source Type",
-				["Random", "File", "binary string"],
-				key="source_type",
-			)
-			st.text_input(
-				_source_input_label(st.session_state["source_type"]),
-				key="source_input",
+		if not selected_id:
+			st.markdown("#### ⚙️ Settings")
+			st.info("Select a block in the Signal Chain above to configure its settings here.")
+		else:
+			cm = ChainManager()
+			chain = cm.get_chain()
+			selected_block = next(
+				(b for b in chain if b.instance_id == selected_id), None
 			)
 
-		with cols[1]:
-			st.markdown("**IQ Modulation**")
-			st.selectbox(
-				"Modulation type",
-				["BPSK", "QPSK", "16-QAM", "64-QAM"],
-				key="modulation_type",
-			)
-			st.slider(
-				"Samples per symbol",
-				min_value=1,
-				max_value=64,
-				step=1,
-				key="samples_per_symbol",
-			)
-
-		with cols[2]:
-			st.markdown("**RF Impairments**")
-			st.slider(
-				"Gain mismatch (dB)",
-				min_value=-10,
-				max_value=10,
-				step=1,
-				key="iq_gain_mismatch_db",
-			)
-			st.slider(
-				"Phase mismatch (deg)",
-				min_value=0,
-				max_value=90,
-				step=1,
-				key="iq_phase_mismatch_deg",
-			)
-			st.slider(
-				"Phase Noise (deg)",
-				min_value=0,
-				max_value=90,
-				step=1,
-				key="phase_noise_deg",
-			)
-			st.slider(
-				"PA Nonlinearity (dBm@1dBcp)",
-				min_value=-10,
-				max_value=10,
-				step=1,
-				key="pa_1dbcp_dbm",
-			)
-			st.toggle(
-				"Clipping",
-				key="clipping_enabled",
-			)
-
-		with cols[3]:
-			st.markdown("**Channel**")
-			st.slider(
-				"SNR (dB)",
-				min_value=-10,
-				max_value=40,
-				step=1,
-				key="snr_db",
-			)
-
-		with cols[4]:
-			st.markdown("**ADC**")
-			st.slider(
-				"Number of bits",
-				min_value=4,
-				max_value=32,
-				step=1,
-				key="adc_bits",
-			)
-
-		with cols[5]:
-			st.markdown("&nbsp;", unsafe_allow_html=True)
+			if selected_block is None:
+				st.session_state["selected_block_id"] = None
+				st.markdown("#### ⚙️ Settings")
+				st.info("Select a block in the Signal Chain above to configure its settings here.")
+			else:
+				st.markdown(f"#### ⚙️ {selected_block.display_name}")
+				selected_block.render_controls()
 
 	return get_current_controls()

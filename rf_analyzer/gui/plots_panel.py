@@ -1,7 +1,10 @@
+from __future__ import annotations
+
 import numpy as np
 import plotly.graph_objects as go
 import streamlit as st
 
+import rf_analyzer  # noqa: F401 — triggers bootstrap so block files exist on disk
 
 _CONSTELLATION_SIZE_PX = 320
 _SECTION_TITLE_MIN_HEIGHT_PX = 180
@@ -153,6 +156,16 @@ def _render_constellation_figure(stage: dict, show_ideal: bool) -> go.Figure:
 	)
 	return fig
 
+def _get_viz_enabled(instance_id: str | None, viz_type: str) -> bool:
+	"""Return whether a viz type is enabled for the given block instance_id.
+
+	If instance_id is None, returns False (no block → nothing shown).
+	"""
+	if instance_id is None:
+		return False
+	return bool(st.session_state.get(f"viz_{instance_id}_{viz_type}", False))
+
+
 def render_visualizations(stage_results: list[dict]) -> None:
 	content_col = _begin_section("Visualizations", min_height_px=360, top_padding_px=48)
 	with content_col:
@@ -188,26 +201,56 @@ def render_visualizations(stage_results: list[dict]) -> None:
 		with toggle_cols[2]:
 			show_ideal = st.toggle("Show ideal symbols", value=False)
 
-		stage_layout_columns = st.columns([8, 1, 8, 1, 8, 1, 8])
-		stage_columns = [stage_layout_columns[0], stage_layout_columns[2], stage_layout_columns[4], stage_layout_columns[6]]
-		
-		for index, (col, stage) in enumerate(zip(stage_columns, stage_results)):
+		# Collect stages where at least one viz type is enabled.
+		enabled: list[tuple[dict, bool, bool]] = []  # (stage, show_spectrum, show_constellation)
+		for stage in stage_results:
+			iid = stage.get("instance_id")
+			show_s = _get_viz_enabled(iid, "spectrum")
+			show_c = _get_viz_enabled(iid, "constellation")
+			if show_s or show_c:
+				enabled.append((stage, show_s, show_c))
+
+		if not enabled:
+			st.info(
+				"Enable **Spectrum** or **Constellation** checkboxes on a block "
+				"in the Signal Chain above to view visualizations here."
+			)
+			return
+
+		# CSS so a wide row of columns can scroll horizontally.
+		st.markdown(
+			"<style>div[data-testid='stHorizontalBlock']"
+			"{ overflow-x: auto; flex-wrap: nowrap !important; }</style>",
+			unsafe_allow_html=True,
+		)
+
+		cols = st.columns(len(enabled))
+		for col, (stage, show_s, show_c) in zip(cols, enabled):
 			with col:
 				st.markdown(f"**{stage['name']}**")
-				st.plotly_chart(
-					_render_spectrum_figure(stage, show_obw, show_acpr),
-					width="stretch",
-					config={"staticPlot": True},
-					key=f"spectrum_{index}_{stage['name']}",
-				)
-				st.plotly_chart(
-					_render_constellation_figure(stage, show_ideal),
-					width=_CONSTELLATION_SIZE_PX,
-					config={"staticPlot": True},
-					key=f"constellation_{index}_{stage['name']}",
-				)
+				if show_s:
+					st.plotly_chart(
+						_render_spectrum_figure(stage, show_obw, show_acpr),
+						use_container_width=True,
+						config={"staticPlot": True},
+						key=f"spectrum_{stage.get('instance_id', stage['name'])}",
+					)
+				if show_c:
+					st.plotly_chart(
+						_render_constellation_figure(stage, show_ideal),
+						use_container_width=False,
+						config={"staticPlot": True},
+						key=f"constellation_{stage.get('instance_id', stage['name'])}",
+					)
+
 
 def render_metrics(stage_results: list[dict]) -> None:
+	# Collect stages where metrics checkbox is enabled.
+	enabled_stages: list[dict] = [
+		stage for stage in stage_results
+		if _get_viz_enabled(stage.get("instance_id"), "metrics")
+	]
+
 	content_col = _begin_section("Metrics", min_height_px=220)
 	with content_col:
 		st.markdown(
@@ -223,10 +266,15 @@ def render_metrics(stage_results: list[dict]) -> None:
 			unsafe_allow_html=True,
 		)
 
-		stage_layout_columns = st.columns([4, 1, 4, 1, 4, 1, 4])
-		stage_columns = [stage_layout_columns[0], stage_layout_columns[2], stage_layout_columns[4], stage_layout_columns[6]]
-		
-		for index, (col, stage) in enumerate(zip(stage_columns, stage_results)):
+		if not enabled_stages:
+			st.info(
+				"Enable **Metrics** checkboxes on a block "
+				"in the Signal Chain above to view metrics here."
+			)
+			return
+
+		cols = st.columns(len(enabled_stages))
+		for col, stage in zip(cols, enabled_stages):
 			with col:
 				metrics = stage["metrics"]
 				left_metrics = [
@@ -239,7 +287,7 @@ def render_metrics(stage_results: list[dict]) -> None:
 					("EVM (dB)", f"{metrics['evm_db']:.2f}"),
 					("BER", f"{metrics['ber']:.6f}"),
 				]
-
+				st.markdown(f"**{stage['name']}**")
 				metric_columns = st.columns(2)
 				for metric_column, metric_group in zip(metric_columns, [left_metrics, right_metrics]):
 					with metric_column:

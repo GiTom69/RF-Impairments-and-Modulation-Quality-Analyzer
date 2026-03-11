@@ -1,13 +1,14 @@
 import numpy as np
 import streamlit as st
 
-from rf_analyzer.gui.controls_panel import get_current_controls, initialize_control_state, render_controls
+import rf_analyzer  # noqa: F401 — ensures bootstrap runs before ChainManager import
+from rf_analyzer.gui.controls_panel import initialize_control_state, render_controls
 from rf_analyzer.gui.plots_panel import render_information_chain, render_metrics, render_visualizations
 from rf_analyzer.impairments.adc_quantization import quantize
 from rf_analyzer.utils.fft_utils import compute_power_spectrum
 
 
-_PIPELINE_CACHE_KEY = "pipeline_cache"
+_PIPELINE_RESULT_CACHE_KEY = "pipeline_result_cache"
 _SOURCE_STAGE_INDEX = 0
 _IMPAIRMENTS_STAGE_INDEX = 1
 _CHANNEL_STAGE_INDEX = 2
@@ -448,88 +449,164 @@ def _quantize_complex_signal(signal: np.ndarray, sr_hz: float, bits: int) -> np.
 	return real + 1j * imag
 
 
-def run_app() -> None:
-	st.set_page_config(layout="wide", page_title="RF Analyzer")
-	st.title("RF Impairments & Modulation Quality Analyzer")
-	initialize_control_state()
-	controls = get_current_controls()
-	cache = st.session_state.get(_PIPELINE_CACHE_KEY, {})
-	recompute_stage_index = _get_recompute_stage_index(cache.get("controls"), controls)
+def _snapshot_block_controls(instance_id: str) -> dict:
+	"""Capture all session_state values whose key starts with '<instance_id>_'."""
+	prefix = instance_id + "_"
+	return {k: v for k, v in st.session_state.items() if k.startswith(prefix)}
 
-	if recompute_stage_index is None:
-		stage_results = cache["stage_results"]
-		tx_symbols = cache["tx_symbols"]
+
+def _find_first_dirty_position(chain: list, cache: list) -> int:
+	"""Return the index of the first block that must be recomputed.
+
+	Compares the current chain (block_type + instance_id) and per-block
+	control snapshots against the stored cache entries.  Returns
+	len(chain) when every position is clean (nothing to recompute).
+	"""
+	limit = min(len(chain), len(cache))
+	for i in range(limit):
+		block = chain[i]
+		entry = cache[i]
+		if entry["block_type"] != block.block_type or entry["instance_id"] != block.instance_id:
+			return i
+		if _snapshot_block_controls(block.instance_id) != entry["controls_snapshot"]:
+			return i
+	# Chain grew longer than the cache → dirty from where the cache ends.
+	if len(chain) > len(cache):
+		return len(cache)
+	return len(chain)  # Everything up to len(chain) is clean.
+
+
+def _execute_pipeline(chain: list) -> list[dict]:
+	"""Execute the block pipeline with chain-position-based caching.
+
+	On each Streamlit rerun, finds the first block whose identity or
+	controls differ from the stored cache and recomputes only from that
+	position onward.  Blocks upstream of the dirty position reuse their
+	cached stage results and output signals.
+
+	Cache is stored in st.session_state[_PIPELINE_RESULT_CACHE_KEY] as a
+	list of per-block dicts:
+	  - block_type, instance_id   — identity key for structural comparison
+	  - controls_snapshot          — dict of session_state values for this block
+	  - output_signal              — np.ndarray output of this block
+	  - context_after              — shallow copy of the shared context dict after
+	                                 this block ran (numpy arrays referenced, not copied)
+	  - stage_result               — the rendered stage dict (None for bit_source)
+	"""
+	cache: list[dict] = st.session_state.get(_PIPELINE_RESULT_CACHE_KEY, [])
+	dirty_from = _find_first_dirty_position(chain, cache)
+
+	# Fast path: nothing has changed.
+	if dirty_from >= len(chain):
+		return [e["stage_result"] for e in cache[: len(chain)] if e["stage_result"] is not None]
+
+	# Keep the valid prefix of the cache.
+	new_cache: list[dict] = list(cache[:dirty_from])
+	stage_results: list[dict] = [e["stage_result"] for e in new_cache if e["stage_result"] is not None]
+
+	# Restore the signal and context from the last clean cache entry.
+	if dirty_from == 0:
+		context: dict = {}
+		signal = np.array([], dtype=np.complex128)
 	else:
-		if recompute_stage_index <= _SOURCE_STAGE_INDEX:
-			cache.update(_compute_iq_modulator_stage(controls))
+		prev = new_cache[-1]
+		# Shallow copy so that downstream blocks can add keys without corrupting the cache.
+		context = dict(prev["context_after"])
+		signal = prev["output_signal"]
 
-		samples_per_symbol = cache["samples_per_symbol"]
-		sampling_rate_hz = cache["sampling_rate_hz"]
-		tx_symbols = cache["tx_symbols"]
-		padded_bits = cache["padded_bits"]
+	# Recompute every block from dirty_from onward.
+	for block in chain[dirty_from:]:
+		result = block.process(signal, context)
+		signal = result.output_signal
 
-		if recompute_stage_index <= _IMPAIRMENTS_STAGE_INDEX:
-			cache.update(
-				_compute_impairments_stage(
-					cache["iq_modulator_waveform"],
-					tx_symbols,
-					padded_bits,
-					controls,
-					samples_per_symbol,
-					sampling_rate_hz,
-				)
+		stage_result = None
+		if block.block_type != "bit_source":
+			ideal_symbols: np.ndarray = context.get("ideal_symbols", np.array([], dtype=np.complex128))
+			padded_bits: np.ndarray = context.get("padded_bits", np.array([], dtype=np.uint8))
+			modulation_type: str = context.get("modulation_type", "BPSK")
+			sampling_rate_hz: float = float(context.get("sampling_rate_hz", 1e6))
+			sps: int = max(int(context.get("samples_per_symbol", 1)), 1)
+
+			if signal.size == 0:
+				stage_symbols = ideal_symbols.copy() if ideal_symbols.size else np.array([], dtype=np.complex128)
+			elif sps <= 1:
+				stage_symbols = signal.astype(np.complex128)
+			else:
+				stage_symbols = signal[::sps].astype(np.complex128)
+
+			spectrum_signal = signal if signal.size else stage_symbols
+			stage_result = _build_stage_result(
+				block.display_name,
+				stage_symbols,
+				ideal_symbols,
+				padded_bits,
+				modulation_type,
+				spectrum_signal,
+				sampling_rate_hz,
 			)
+			stage_result["instance_id"] = block.instance_id
+			stage_results.append(stage_result)
 
-		if recompute_stage_index <= _CHANNEL_STAGE_INDEX:
-			cache.update(
-				_compute_channel_stage(
-					cache["impairments_waveform"],
-					tx_symbols,
-					padded_bits,
-					controls,
-					samples_per_symbol,
-					sampling_rate_hz,
-				)
-			)
+		new_cache.append({
+			"block_type": block.block_type,
+			"instance_id": block.instance_id,
+			"controls_snapshot": _snapshot_block_controls(block.instance_id),
+			"output_signal": signal,
+			"context_after": dict(context),  # shallow copy — arrays referenced, not copied
+			"stage_result": stage_result,
+		})
 
-		if recompute_stage_index <= _ADC_STAGE_INDEX:
-			cache.update(
-				_compute_adc_stage(
-					cache["channel_waveform"],
-					tx_symbols,
-					padded_bits,
-					controls,
-					samples_per_symbol,
-					sampling_rate_hz,
-				)
-			)
+	st.session_state[_PIPELINE_RESULT_CACHE_KEY] = new_cache
+	return stage_results
 
-		stage_results = [
-			cache["iq_modulator_stage"],
-			cache["impairments_stage"],
-			cache["channel_stage"],
-			cache["adc_stage"],
-		]
-		cache["stage_results"] = stage_results
-		cache["controls"] = controls.copy()
-		st.session_state[_PIPELINE_CACHE_KEY] = cache
 
-	final_ber = stage_results[-1]["metrics"]["ber"]
+def _build_info_chain_summary(chain: list, stage_results: list[dict], cm) -> dict:
+	"""Build the summary dict consumed by render_information_chain()."""
+	bit_source_id = cm.get_fixed_instance_id("bit_source")
+	iq_mod_id = cm.get_fixed_instance_id("iq_modulator")
+	channel_id = cm.get_fixed_instance_id("channel_awgn")
+	adc_id = cm.get_fixed_instance_id("adc_quantizer")
 
-	info_chain_summary = {
-		"bits_source": f"{controls['source_type']}",
-		"iq_modulator": f"{controls['modulation_type']}, SPS={controls['samples_per_symbol']}",
-		"impairments": (
-			f"IQ G={controls['iq_gain_mismatch_db']} dB, Phase={controls['iq_phase_mismatch_deg']}°, "
-			f"PN={controls['phase_noise_deg']}°, PA={controls['pa_1dbcp_dbm']} dBm, "
-			f"{'Clip + Normalize' if controls['clipping_enabled'] else 'Normalize'}"
-		),
-		"channel": f"SNR={controls['snr_db']} dB",
-		"adc": f"{controls['adc_bits']} bits",
+	source_type = st.session_state.get(f"{bit_source_id}_source_type", "Random") if bit_source_id else "Random"
+	mod_type = st.session_state.get(f"{iq_mod_id}_modulation_type", "16-QAM") if iq_mod_id else "16-QAM"
+	sps = st.session_state.get(f"{iq_mod_id}_samples_per_symbol", 8) if iq_mod_id else 8
+	snr_db = st.session_state.get(f"{channel_id}_snr_db", 20) if channel_id else 20
+	adc_bits = st.session_state.get(f"{adc_id}_adc_bits", 12) if adc_id else 12
+
+	configurable = [b for b in chain if not cm.is_fixed(b.instance_id)]
+	impairments_str = ", ".join(b.display_name for b in configurable) if configurable else "(no impairments)"
+
+	final_ber = stage_results[-1]["metrics"]["ber"] if stage_results else 0.0
+
+	return {
+		"bits_source": source_type,
+		"iq_modulator": f"{mod_type}, SPS={sps}",
+		"impairments": impairments_str,
+		"channel": f"SNR={snr_db} dB",
+		"adc": f"{adc_bits} bits",
 		"bits_dest": f"BER={final_ber:.3e}",
 	}
 
+
+def run_app() -> None:
+	from rf_analyzer.chain.manager import ChainManager
+	from rf_analyzer.gui.bank_panel import render_bank
+	from rf_analyzer.gui.chain_panel import render_chain
+
+	st.set_page_config(layout="wide", page_title="RF Analyzer")
+	st.title("RF Impairments & Modulation Quality Analyzer")
+	initialize_control_state()
+
+	cm = ChainManager()
+	chain = cm.get_chain()
+	stage_results = _execute_pipeline(chain)
+
+	render_bank()
+	render_chain()
 	render_visualizations(stage_results)
 	render_metrics(stage_results)
-	render_information_chain(info_chain_summary)
+
+	if stage_results:
+		render_information_chain(_build_info_chain_summary(chain, stage_results, cm))
+
 	render_controls()
