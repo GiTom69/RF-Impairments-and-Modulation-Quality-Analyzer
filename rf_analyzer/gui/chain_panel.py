@@ -122,7 +122,7 @@ def render_chain() -> None:
                 btn_cols = st.columns(3)
                 with btn_cols[0]:
                     if st.button(
-                        "▲",
+                        "<-",
                         key=f"chain_up_{block.instance_id}",
                         help="Move earlier in chain",
                         disabled=(c_idx == 0),
@@ -130,9 +130,9 @@ def render_chain() -> None:
                     ):
                         cm.move_block(block.instance_id, "up")
                         st.rerun()
-                with btn_cols[1]:
+                with btn_cols[2]:
                     if st.button(
-                        "▼",
+                        "->",
                         key=f"chain_dn_{block.instance_id}",
                         help="Move later in chain",
                         disabled=(c_idx == n_cfg - 1),
@@ -140,7 +140,7 @@ def render_chain() -> None:
                     ):
                         cm.move_block(block.instance_id, "down")
                         st.rerun()
-                with btn_cols[2]:
+                with btn_cols[1]:
                     if st.button(
                         "✕",
                         key=f"chain_rm_{block.instance_id}",
