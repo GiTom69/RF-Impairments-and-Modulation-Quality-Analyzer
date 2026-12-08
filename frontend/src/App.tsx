@@ -344,8 +344,10 @@ export default function App() {
                         }}
                         onClick={() => selectBlock(blk.instance_id)}
                         className={`${
-                          blk.block_type === 'bit_source' ? 'w-[126px]' : 'w-[228px]'
-                        } rounded-md p-2 flex flex-col gap-2 transition-all ${
+                          blk.block_type === 'bit_source'
+                            ? 'w-11 px-1 py-2 items-center justify-center'
+                            : 'w-[228px] p-2'
+                        } rounded-md flex flex-col gap-2 transition-all ${
                           blk.is_fixed ? 'cursor-pointer' : 'cursor-grab active:cursor-grabbing'
                         }`}
                         style={{
@@ -360,66 +362,69 @@ export default function App() {
                           opacity: isDragging ? 0.45 : 1,
                         }}
                       >
-                        {/* Stage Column Header */}
-                        <div className="flex items-center justify-between gap-1 shrink-0">
-                          <div className="flex items-center gap-1 min-w-0">
-                            {!blk.is_fixed && (
-                              <GripVertical
-                                size={13}
-                                strokeWidth={1.75}
-                                className="shrink-0"
-                                style={{ color: 'var(--text-muted)' }}
-                              />
-                            )}
-                            <span className="text-[11px] font-semibold truncate">{blk.display_name}</span>
-                          </div>
-                          {!blk.is_fixed && (
-                            <div className="flex items-center gap-0.5 shrink-0" onClick={(e) => e.stopPropagation()}>
-                              <button
-                                type="button"
-                                disabled={cfgIdx <= 0}
-                                onClick={() => moveBlock(blk.instance_id, 'up')}
-                                aria-label={`Move ${blk.display_name} earlier`}
-                                className="p-0.5 rounded disabled:opacity-30 cursor-pointer"
-                                style={{ color: 'var(--text-secondary)' }}
-                              >
-                                <ArrowLeft size={12} strokeWidth={1.75} />
-                              </button>
-                              <button
-                                type="button"
-                                disabled={cfgIdx >= configurableIds.length - 1}
-                                onClick={() => moveBlock(blk.instance_id, 'down')}
-                                aria-label={`Move ${blk.display_name} later`}
-                                className="p-0.5 rounded disabled:opacity-30 cursor-pointer"
-                                style={{ color: 'var(--text-secondary)' }}
-                              >
-                                <ArrowRight size={12} strokeWidth={1.75} />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => removeBlock(blk.instance_id)}
-                                aria-label={`Remove ${blk.display_name}`}
-                                className="p-0.5 rounded cursor-pointer"
-                                style={{ color: 'var(--accent-ideal)' }}
-                              >
-                                <X size={12} strokeWidth={1.75} />
-                              </button>
-                            </div>
-                          )}
-                        </div>
-
                         {blk.block_type === 'bit_source' ? (
-                          <div className="flex-1 flex flex-col justify-center gap-1 text-[11px]" style={{ color: 'var(--text-secondary)' }}>
-                            <span className="font-medium">{String(blk.params.source_type ?? 'Random')}</span>
-                            <span className="font-mono-num text-[10px] truncate" style={{ color: 'var(--text-muted)' }}>
-                              {String(blk.params.source_input ?? '12345')}
+                          <div
+                            className="flex items-center justify-center gap-2 whitespace-nowrap select-none overflow-hidden"
+                            style={{ writingMode: 'vertical-rl' }}
+                            title={`${blk.display_name} — ${String(blk.params.source_type ?? 'Random')} (${String(blk.params.source_input ?? '12345')})`}
+                          >
+                            <span className="text-xs font-semibold tracking-wide">
+                              {blk.display_name}
                             </span>
                             <span className="font-mono-num text-[10px]" style={{ color: 'var(--text-muted)' }}>
-                              4096 bits
+                              {String(blk.params.source_type ?? 'Random')} · 4096b
                             </span>
                           </div>
                         ) : (
                           <>
+                            {/* Stage Column Header */}
+                            <div className="flex items-center justify-between gap-1 shrink-0">
+                              <div className="flex items-center gap-1 min-w-0">
+                                {!blk.is_fixed && (
+                                  <GripVertical
+                                    size={13}
+                                    strokeWidth={1.75}
+                                    className="shrink-0"
+                                    style={{ color: 'var(--text-muted)' }}
+                                  />
+                                )}
+                                <span className="text-[11px] font-semibold truncate">{blk.display_name}</span>
+                              </div>
+                              {!blk.is_fixed && (
+                                <div className="flex items-center gap-0.5 shrink-0" onClick={(e) => e.stopPropagation()}>
+                                  <button
+                                    type="button"
+                                    disabled={cfgIdx <= 0}
+                                    onClick={() => moveBlock(blk.instance_id, 'up')}
+                                    aria-label={`Move ${blk.display_name} earlier`}
+                                    className="p-0.5 rounded disabled:opacity-30 cursor-pointer"
+                                    style={{ color: 'var(--text-secondary)' }}
+                                  >
+                                    <ArrowLeft size={12} strokeWidth={1.75} />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={cfgIdx >= configurableIds.length - 1}
+                                    onClick={() => moveBlock(blk.instance_id, 'down')}
+                                    aria-label={`Move ${blk.display_name} later`}
+                                    className="p-0.5 rounded disabled:opacity-30 cursor-pointer"
+                                    style={{ color: 'var(--text-secondary)' }}
+                                  >
+                                    <ArrowRight size={12} strokeWidth={1.75} />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => removeBlock(blk.instance_id)}
+                                    aria-label={`Remove ${blk.display_name}`}
+                                    className="p-0.5 rounded cursor-pointer"
+                                    style={{ color: 'var(--accent-ideal)' }}
+                                  >
+                                    <X size={12} strokeWidth={1.75} />
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+
                             {/* Compact Viz Toggle Pills */}
                             <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
                               {(
