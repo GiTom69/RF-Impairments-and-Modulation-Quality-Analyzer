@@ -10,6 +10,7 @@ interface SpectrumPlotProps {
   showObw: boolean;
   showAcpr: boolean;
   theme: 'dark' | 'light';
+  height?: number;
 }
 
 const SPECTRUM_PALETTES = {
@@ -36,24 +37,24 @@ export function SpectrumPlot({
   showObw,
   showAcpr,
   theme,
+  height = 138,
 }: SpectrumPlotProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const plotRef = useRef<uPlot | null>(null);
   const obwRef = useRef({ showObw, obwHz, obwBoundsHz });
   obwRef.current = { showObw, obwHz, obwBoundsHz };
 
-  // Build / rebuild uPlot instance when theme changes or container mounts
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
 
-    const width = Math.max(el.clientWidth || 340, 220);
+    const width = Math.max(el.clientWidth || 204, 160);
     const p = SPECTRUM_PALETTES[theme];
 
     const opts: uPlot.Options = {
       width,
-      height: 210,
-      padding: [10, 10, 0, 0],
+      height,
+      padding: [6, 6, 0, 0],
       legend: { show: false },
       cursor: {
         drag: { x: true, y: false },
@@ -73,15 +74,16 @@ export function SpectrumPlot({
       axes: [
         {
           stroke: p.text,
-          font: '10px "JetBrains Mono", monospace',
+          font: '9px "JetBrains Mono", monospace',
+          size: 20,
           grid: { stroke: p.grid, width: 1 },
           ticks: { stroke: p.grid, width: 1 },
           values: (_u, vals) => vals.map((v) => `${(v / 1e6).toFixed(1)}M`),
         },
         {
           stroke: p.text,
-          font: '10px "JetBrains Mono", monospace',
-          size: 46,
+          font: '9px "JetBrains Mono", monospace',
+          size: 34,
           grid: { stroke: p.grid, width: 1 },
           ticks: { stroke: p.grid, width: 1 },
           values: (_u, vals) => vals.map((v) => `${v.toFixed(0)}`),
@@ -92,7 +94,7 @@ export function SpectrumPlot({
         {
           label: 'PSD (dB/Hz)',
           stroke: p.trace,
-          width: 1.5,
+          width: 1.4,
           points: { show: false },
         },
       ],
@@ -122,8 +124,8 @@ export function SpectrumPlot({
 
     const ro = new ResizeObserver((entries) => {
       const rect = entries[0]?.contentRect;
-      if (rect && rect.width > 120 && plotRef.current) {
-        plotRef.current.setSize({ width: Math.floor(rect.width), height: 210 });
+      if (rect && rect.width > 100 && plotRef.current) {
+        plotRef.current.setSize({ width: Math.floor(rect.width), height });
       }
     });
     ro.observe(el);
@@ -133,9 +135,8 @@ export function SpectrumPlot({
       u.destroy();
       plotRef.current = null;
     };
-  }, [theme]);
+  }, [theme, height]);
 
-  // Fast 60 FPS data update without destroying the uPlot canvas
   useEffect(() => {
     const u = plotRef.current;
     if (!u || freqs.length === 0) return;
@@ -143,20 +144,20 @@ export function SpectrumPlot({
   }, [freqs, psdDb, showObw, obwHz, obwBoundsHz]);
 
   return (
-    <div className="relative">
-      <div className="flex items-center justify-between mb-1">
-        <span className="text-[11px] font-medium" style={{ color: 'var(--text-secondary)' }}>
-          Spectrum (dB/Hz)
+    <div className="relative w-full min-w-0">
+      <div className="flex items-center justify-between mb-0.5 gap-1">
+        <span className="text-[10px] font-medium truncate" style={{ color: 'var(--text-secondary)' }}>
+          PSD (dB/Hz)
         </span>
-        <div className="flex items-center gap-2 font-mono-num text-[11px]">
+        <div className="flex items-center gap-1.5 font-mono-num text-[10px] shrink-0">
           {showObw && obwHz > 0 && (
             <span style={{ color: 'var(--accent-impairment)' }}>
-              OBW {(obwHz / 1e3).toFixed(1)} kHz
+              {(obwHz / 1e3).toFixed(0)}k
             </span>
           )}
           {showAcpr && (
             <span style={{ color: 'var(--accent-signal)' }}>
-              ACPR {acprDb.toFixed(2)} dB
+              {acprDb.toFixed(1)}dB
             </span>
           )}
         </div>

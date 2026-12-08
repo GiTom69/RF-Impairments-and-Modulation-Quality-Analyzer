@@ -101,11 +101,11 @@ function MetricSubplot({ def, stages }: { def: MetricDef; stages: StageResult[] 
   }
 
   const width = 560;
-  const height = 165;
-  const padL = 54;
+  const height = 148;
+  const padL = 52;
   const padR = 24;
-  const padT = 22;
-  const padB = 34;
+  const padT = 20;
+  const padB = 30;
   const plotW = width - padL - padR;
   const plotH = height - padT - padB;
 
@@ -131,18 +131,18 @@ function MetricSubplot({ def, stages }: { def: MetricDef; stages: StageResult[] 
 
   return (
     <div
-      className="rounded-md p-3"
+      className="rounded-md px-3 py-2 flex flex-col min-w-0"
       style={{
         backgroundColor: 'var(--bg-elevated)',
         border: '1px solid var(--border-subtle)',
       }}
     >
-      <div className="flex items-center justify-between mb-1">
-        <span className="text-xs font-semibold" style={{ color: 'var(--text-primary)' }}>
+      <div className="flex items-center justify-between mb-0.5">
+        <span className="text-[11px] font-semibold" style={{ color: 'var(--text-primary)' }}>
           {def.label}
         </span>
         {def.unit && (
-          <span className="font-mono-num text-[11px]" style={{ color: 'var(--text-muted)' }}>
+          <span className="font-mono-num text-[10px]" style={{ color: 'var(--text-muted)' }}>
             {def.unit}
           </span>
         )}
@@ -150,11 +150,10 @@ function MetricSubplot({ def, stages }: { def: MetricDef; stages: StageResult[] 
 
       <svg
         viewBox={`0 0 ${width} ${height}`}
-        className="w-full h-auto block"
+        className="w-full h-auto max-h-[155px] block"
         role="img"
         aria-label={`${def.label} across signal chain stages`}
       >
-        {/* Horizontal grid & Y tick labels */}
         {yTicks.map((t, idx) => (
           <g key={idx}>
             <line
@@ -182,7 +181,6 @@ function MetricSubplot({ def, stages }: { def: MetricDef; stages: StageResult[] 
           </g>
         ))}
 
-        {/* Connecting polyline */}
         {coords.length > 1 && (
           <polyline
             fill="none"
@@ -193,7 +191,6 @@ function MetricSubplot({ def, stages }: { def: MetricDef; stages: StageResult[] 
           />
         )}
 
-        {/* Nodes, value labels, and stage X-axis labels */}
         {coords.map((c, idx) => (
           <g key={idx}>
             <line
@@ -228,13 +225,13 @@ function MetricSubplot({ def, stages }: { def: MetricDef; stages: StageResult[] 
             </text>
             <text
               x={c.x}
-              y={height - 10}
+              y={height - 8}
               textAnchor="middle"
               fill="var(--text-secondary)"
               fontSize={10}
               fontFamily='"Inter", system-ui, sans-serif'
             >
-              {c.name.length > 16 ? `${c.name.slice(0, 15)}…` : c.name}
+              {c.name.length > 15 ? `${c.name.slice(0, 14)}…` : c.name}
             </text>
           </g>
         ))}
@@ -258,19 +255,19 @@ export function ChainMetricsChart({ stages }: ChainMetricsChartProps) {
 
   return (
     <section
-      className="rounded-lg p-4 flex flex-col gap-3"
+      className="rounded-lg px-3 py-2.5 flex flex-col gap-2 min-h-0 overflow-y-auto"
       style={{
         backgroundColor: 'var(--bg-surface)',
         border: '1px solid var(--border-subtle)',
       }}
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <TrendingUp size={16} strokeWidth={1.75} style={{ color: 'var(--accent-signal)' }} />
-          <h2 className="text-sm font-semibold m-0">Chain Metrics Progression</h2>
+      <div className="flex flex-wrap items-center justify-between gap-2 shrink-0">
+        <div className="flex items-center gap-1.5">
+          <TrendingUp size={15} strokeWidth={1.75} className="shrink-0" style={{ color: 'var(--accent-signal)' }} />
+          <h2 className="text-xs font-semibold m-0">Chain Metrics Progression</h2>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1">
           {METRIC_DEFS.map((def) => {
             const on = selected.includes(def.key);
             return (
@@ -278,7 +275,7 @@ export function ChainMetricsChart({ stages }: ChainMetricsChartProps) {
                 key={def.key}
                 type="button"
                 onClick={() => toggleMetric(def.key)}
-                className="px-2.5 py-1 rounded text-xs font-medium cursor-pointer transition-colors"
+                className="px-2 py-0.5 rounded text-[11px] font-medium cursor-pointer transition-colors"
                 style={{
                   backgroundColor: on
                     ? 'color-mix(in srgb, var(--accent-signal) 18%, transparent)'
@@ -295,13 +292,17 @@ export function ChainMetricsChart({ stages }: ChainMetricsChartProps) {
       </div>
 
       {activeDefs.length === 0 ? (
-        <p className="text-xs m-0" style={{ color: 'var(--text-secondary)' }}>
-          Select one or more metrics above to plot their progression along the signal chain.
+        <p className="text-xs m-0 py-4 text-center" style={{ color: 'var(--text-secondary)' }}>
+          Select one or more metrics above to plot progression along the signal chain.
         </p>
       ) : (
         <div
-          className={`grid gap-3 ${
-            activeDefs.length === 1 ? 'grid-cols-1' : 'grid-cols-1 xl:grid-cols-2'
+          className={`grid gap-2.5 ${
+            activeDefs.length === 1
+              ? 'grid-cols-1'
+              : activeDefs.length === 2
+                ? 'grid-cols-1 md:grid-cols-2'
+                : 'grid-cols-1 md:grid-cols-2 xl:grid-cols-3'
           }`}
         >
           {activeDefs.map((def) => (

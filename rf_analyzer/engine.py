@@ -327,12 +327,12 @@ class PipelineEngine:
     def __init__(self) -> None:
         ensure_blocks_imported()
         self._fixed_front: list[dict[str, Any]] = [
-            self._create_entry(bt, default_viz=(bt == "iq_modulator"))
+            self._create_entry(bt, default_viz=(bt != "bit_source"))
             for bt in _FIXED_ANCHORS_FRONT
         ]
         self._configurable: list[dict[str, Any]] = []
         self._fixed_back: list[dict[str, Any]] = [
-            self._create_entry(bt, default_viz=(bt == "adc_quantizer"))
+            self._create_entry(bt, default_viz=True)
             for bt in _FIXED_ANCHORS_BACK
         ]
         self.selected_block_id: str | None = self._fixed_front[1]["instance_id"]
@@ -369,7 +369,7 @@ class PipelineEngine:
     def add_block(self, block_type: str, position: int | None = None) -> str:
         if block_type in _FIXED_BLOCK_TYPES:
             raise ValueError(f"Cannot add fixed block type {block_type!r}")
-        entry = self._create_entry(block_type, default_viz=False)
+        entry = self._create_entry(block_type, default_viz=True)
         if position is None:
             self._configurable.append(entry)
         else:

@@ -7,6 +7,7 @@ interface ConstellationPlotProps {
   idealQ: number[];
   showIdeal: boolean;
   theme: 'dark' | 'light';
+  size?: number;
 }
 
 const PALETTES = {
@@ -35,6 +36,7 @@ export function ConstellationPlot({
   idealQ,
   showIdeal,
   theme,
+  size = 160,
 }: ConstellationPlotProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -44,7 +46,6 @@ export function ConstellationPlot({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const size = 220;
     const dpr = window.devicePixelRatio || 1;
     if (canvas.width !== size * dpr || canvas.height !== size * dpr) {
       canvas.width = size * dpr;
@@ -57,7 +58,6 @@ export function ConstellationPlot({
     ctx.fillStyle = p.bg;
     ctx.fillRect(0, 0, size, size);
 
-    // Compute symmetric auto-scaled axis limit
     let maxCoord = 1.0;
     for (let k = 0; k < symI.length; k++) {
       const ai = Math.abs(symI[k]);
@@ -75,12 +75,11 @@ export function ConstellationPlot({
     }
     const limit = Math.max(1.2, Math.min(maxCoord * 1.15, 25.0));
 
-    const pad = 22;
+    const pad = 16;
     const plotSize = size - pad * 2;
     const toX = (v: number) => pad + ((v + limit) / (2 * limit)) * plotSize;
     const toY = (v: number) => pad + ((limit - v) / (2 * limit)) * plotSize;
 
-    // Grid lines (4x4)
     ctx.strokeStyle = p.grid;
     ctx.lineWidth = 1;
     ctx.beginPath();
@@ -93,7 +92,6 @@ export function ConstellationPlot({
     }
     ctx.stroke();
 
-    // Origin axes
     const cx = toX(0);
     const cy = toY(0);
     ctx.strokeStyle = p.axis;
@@ -104,17 +102,15 @@ export function ConstellationPlot({
     ctx.lineTo(pad + plotSize, cy);
     ctx.stroke();
 
-    // Axis limit labels
     ctx.fillStyle = p.label;
-    ctx.font = '10px "JetBrains Mono", monospace';
+    ctx.font = '9px "JetBrains Mono", monospace';
     ctx.textAlign = 'center';
-    ctx.fillText(`-${limit.toFixed(1)}`, pad + 10, size - 6);
-    ctx.fillText('I', cx, size - 6);
-    ctx.fillText(`+${limit.toFixed(1)}`, size - pad - 10, size - 6);
+    ctx.fillText(`-${limit.toFixed(1)}`, pad + 10, size - 4);
+    ctx.fillText('I', cx, size - 4);
+    ctx.fillText(`+${limit.toFixed(1)}`, size - pad - 10, size - 4);
     ctx.textAlign = 'left';
-    ctx.fillText('Q', 6, cy + 3);
+    ctx.fillText('Q', 4, cy + 3);
 
-    // Clip to plot area & draw received constellation cloud
     ctx.save();
     ctx.beginPath();
     ctx.rect(pad, pad, plotSize, plotSize);
@@ -122,19 +118,18 @@ export function ConstellationPlot({
 
     ctx.fillStyle = p.point;
     ctx.globalAlpha = symI.length > 1000 ? 0.55 : 0.8;
-    const r = symI.length > 1500 ? 1.5 : 2.1;
+    const r = symI.length > 1500 ? 1.25 : 1.7;
     for (let k = 0; k < symI.length; k++) {
       const px = toX(symI[k]);
       const py = toY(symQ[k]);
       ctx.fillRect(px - r, py - r, r * 2, r * 2);
     }
 
-    // Ideal reference markers (crisp X)
     if (showIdeal && idealI.length > 0) {
       ctx.globalAlpha = 1.0;
       ctx.strokeStyle = p.ideal;
-      ctx.lineWidth = 1.6;
-      const arm = 4;
+      ctx.lineWidth = 1.4;
+      const arm = 3.2;
       ctx.beginPath();
       for (let k = 0; k < idealI.length; k++) {
         const px = toX(idealI[k]);
@@ -147,23 +142,15 @@ export function ConstellationPlot({
       ctx.stroke();
     }
     ctx.restore();
-  }, [symI, symQ, idealI, idealQ, showIdeal, theme]);
+  }, [symI, symQ, idealI, idealQ, showIdeal, theme, size]);
 
   return (
     <div className="flex flex-col items-center">
-      <div className="w-full flex items-center justify-between mb-1">
-        <span className="text-[11px] font-medium" style={{ color: 'var(--text-secondary)' }}>
-          IQ Constellation
-        </span>
-        <span className="font-mono-num text-[11px]" style={{ color: 'var(--text-muted)' }}>
-          {symI.length} sym
-        </span>
-      </div>
       <canvas
         ref={canvasRef}
         style={{
-          width: 220,
-          height: 220,
+          width: size,
+          height: size,
           borderRadius: 6,
           border: '1px solid var(--border-subtle)',
         }}
