@@ -12,10 +12,20 @@ interface SpectrumPlotProps {
   theme: 'dark' | 'light';
 }
 
-function cssVar(name: string, fallback: string): string {
-  const val = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-  return val || fallback;
-}
+const SPECTRUM_PALETTES = {
+  dark: {
+    trace: '#38bdf8',
+    text: '#98a7ba',
+    grid: 'rgba(148, 163, 184, 0.14)',
+    obwFill: 'rgba(52, 211, 153, 0.16)',
+  },
+  light: {
+    trace: '#0284c7',
+    text: '#475569',
+    grid: 'rgba(15, 23, 42, 0.08)',
+    obwFill: 'rgba(5, 150, 105, 0.14)',
+  },
+} as const;
 
 export function SpectrumPlot({
   freqs,
@@ -32,16 +42,13 @@ export function SpectrumPlot({
   const obwRef = useRef({ showObw, obwHz, obwBoundsHz });
   obwRef.current = { showObw, obwHz, obwBoundsHz };
 
-  // Build / rebuild uPlot instance only when theme changes or container mounts
+  // Build / rebuild uPlot instance when theme changes or container mounts
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
 
     const width = Math.max(el.clientWidth || 340, 220);
-    const traceColor = cssVar('--accent-signal', '#38bdf8');
-    const textColor = cssVar('--text-secondary', '#98a7ba');
-    const gridColor = cssVar('--grid-line', 'rgba(148,163,184,0.14)');
-    const obwFill = cssVar('--obw-fill', 'rgba(52,211,153,0.16)');
+    const p = SPECTRUM_PALETTES[theme];
 
     const opts: uPlot.Options = {
       width,
@@ -65,18 +72,18 @@ export function SpectrumPlot({
       },
       axes: [
         {
-          stroke: textColor,
+          stroke: p.text,
           font: '10px "JetBrains Mono", monospace',
-          grid: { stroke: gridColor, width: 1 },
-          ticks: { stroke: gridColor, width: 1 },
+          grid: { stroke: p.grid, width: 1 },
+          ticks: { stroke: p.grid, width: 1 },
           values: (_u, vals) => vals.map((v) => `${(v / 1e6).toFixed(1)}M`),
         },
         {
-          stroke: textColor,
+          stroke: p.text,
           font: '10px "JetBrains Mono", monospace',
           size: 46,
-          grid: { stroke: gridColor, width: 1 },
-          ticks: { stroke: gridColor, width: 1 },
+          grid: { stroke: p.grid, width: 1 },
+          ticks: { stroke: p.grid, width: 1 },
           values: (_u, vals) => vals.map((v) => `${v.toFixed(0)}`),
         },
       ],
@@ -84,7 +91,7 @@ export function SpectrumPlot({
         { label: 'Freq (Hz)' },
         {
           label: 'PSD (dB/Hz)',
-          stroke: traceColor,
+          stroke: p.trace,
           width: 1.5,
           points: { show: false },
         },
@@ -101,7 +108,7 @@ export function SpectrumPlot({
             const right = Math.min(u.bbox.left + u.bbox.width, Math.max(x0, x1));
             if (right > left) {
               ctx.save();
-              ctx.fillStyle = obwFill;
+              ctx.fillStyle = p.obwFill;
               ctx.fillRect(left, u.bbox.top, right - left, u.bbox.height);
               ctx.restore();
             }

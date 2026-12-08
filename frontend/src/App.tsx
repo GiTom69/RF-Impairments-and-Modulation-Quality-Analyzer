@@ -1,15 +1,17 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useLayoutEffect, useMemo, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
   ArrowLeft,
   ArrowRight,
   ChevronRight,
+  GripVertical,
   Moon,
   Plus,
   Sun,
   X,
 } from 'lucide-react';
+import { ChainMetricsChart } from './components/ChainMetricsChart';
 import { ConstellationPlot } from './components/ConstellationPlot';
 import { MetricsTable } from './components/MetricsTable';
 import { SettingsDock } from './components/SettingsDock';
@@ -28,6 +30,7 @@ export default function App() {
     addBlock,
     removeBlock,
     moveBlock,
+    reorderBlock,
     selectBlock,
     setViz,
     setParam,
@@ -37,8 +40,10 @@ export default function App() {
   const [showObw, setShowObw] = useState(true);
   const [showAcpr, setShowAcpr] = useState(true);
   const [showIdeal, setShowIdeal] = useState(true);
+  const [draggedId, setDraggedId] = useState<string | null>(null);
+  const [dropTargetId, setDropTargetId] = useState<string | null>(null);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
   }, [theme]);
 
@@ -229,7 +234,7 @@ export default function App() {
           ))}
         </section>
 
-        {/* Horizontal Signal Chain */}
+        {/* Horizontal Signal Chain (with Drag-and-Drop Reordering on Configurable Blocks) */}
         <section
           className="rounded-lg p-3 overflow-x-auto"
           style={{
@@ -241,6 +246,8 @@ export default function App() {
             {(state?.chain ?? []).map((blk, idx) => {
               const isSelected = state?.selected_block_id === blk.instance_id;
               const cfgIdx = configurableIds.indexOf(blk.instance_id);
+              const isDragging = draggedId === blk.instance_id;
+              const isDropTarget = dropTargetId === blk.instance_id && draggedId !== blk.instance_id;
               const accent = blk.is_fixed
                 ? 'var(--border-strong)'
                 : blk.bank_category === 'Pulse Shaping'
@@ -250,17 +257,65 @@ export default function App() {
               return (
                 <div key={blk.instance_id} className="flex items-center gap-2">
                   <div
+                    draggable={!blk.is_fixed}
+                    onDragStart={(e) => {
+                      if (blk.is_fixed) return;
+                      setDraggedId(blk.instance_id);
+                      e.dataTransfer.effectAllowed = 'move';
+                      e.dataTransfer.setData('text/plain', blk.instance_id);
+                    }}
+                    onDragOver={(e) => {
+                      if (blk.is_fixed || !draggedId || draggedId === blk.instance_id) return;
+                      e.preventDefault();
+                      e.dataTransfer.dropEffect = 'move';
+                      if (dropTargetId !== blk.instance_id) setDropTargetId(blk.instance_id);
+                    }}
+                    onDragLeave={() => {
+                      if (dropTargetId === blk.instance_id) setDropTargetId(null);
+                    }}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      const sourceId = draggedId || e.dataTransfer.getData('text/plain');
+                      if (!blk.is_fixed && sourceId && sourceId !== blk.instance_id && cfgIdx >= 0) {
+                        reorderBlock(sourceId, cfgIdx);
+                      }
+                      setDraggedId(null);
+                      setDropTargetId(null);
+                    }}
+                    onDragEnd={() => {
+                      setDraggedId(null);
+                      setDropTargetId(null);
+                    }}
                     onClick={() => selectBlock(blk.instance_id)}
-                    className="w-44 rounded-md p-2.5 flex flex-col gap-2 cursor-pointer transition-colors"
+                    className={`w-48 rounded-md p-2.5 flex flex-col gap-2 transition-all ${
+                      blk.is_fixed ? 'cursor-pointer' : 'cursor-grab active:cursor-grabbing'
+                    }`}
                     style={{
                       backgroundColor: isSelected ? 'var(--bg-hover)' : 'var(--bg-elevated)',
-                      border: `1.5px solid ${isSelected ? 'var(--accent-signal)' : accent}`,
+                      border: `1.5px solid ${
+                        isDropTarget
+                          ? 'var(--accent-warn)'
+                          : isSelected
+                            ? 'var(--accent-signal)'
+                            : accent
+                      }`,
+                      opacity: isDragging ? 0.45 : 1,
                     }}
                   >
                     <div className="flex items-center justify-between gap-1">
-                      <span className="text-xs font-semibold truncate">{blk.display_name}</span>
+                      <div className="flex items-center gap-1 min-w-0">
+                        {!blk.is_fixed && (
+                          <GripVertical
+                            size={13}
+                            strokeWidth={1.75}
+                            className="shrink-0"
+                            style={{ color: 'var(--text-muted)' }}
+                          />
+                        )}
+                        <span className="text-xs font-semibold truncate">{blk.display_name}</span>
+                      </div>
                       {!blk.is_fixed && (
-                        <div className="flex items-center gap-0.5" onClick={(e) => e.stopPropagation()}>
+                        <div className="flex items-center gap-0.5 shrink-0" onClick={(e) => e.stopPropagation()}>
                           <button
                             type="button"
                             disabled={cfgIdx <= 0}
@@ -339,9 +394,11 @@ export default function App() {
           </div>
         </section>
 
-        {/* Main Workspace Split: Visualizations Grid + Pinned Settings Dock */}
+        {/* Main Workspace Split: Visualizations & Metrics Progression + Pinned Settings Dock */}
         <div className="flex flex-col lg:flex-row gap-4 items-start">
-          <div className="flex-1 w-full">
+          <div className="flex-1 w-full flex flex-col gap-4">
+            <ChainMetricsChart stages={state?.stages ?? []} />
+
             {visibleStages.length === 0 ? (
               <div
                 className="rounded-lg p-8 text-center text-sm"

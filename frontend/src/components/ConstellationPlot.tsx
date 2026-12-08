@@ -9,10 +9,24 @@ interface ConstellationPlotProps {
   theme: 'dark' | 'light';
 }
 
-function cssVar(name: string, fallback: string): string {
-  const val = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-  return val || fallback;
-}
+const PALETTES = {
+  dark: {
+    bg: '#0b0f14',
+    grid: 'rgba(148, 163, 184, 0.14)',
+    axis: 'rgba(148, 163, 184, 0.34)',
+    label: '#8899ad',
+    point: '#38bdf8',
+    ideal: '#f87171',
+  },
+  light: {
+    bg: '#f8fafc',
+    grid: 'rgba(15, 23, 42, 0.09)',
+    axis: 'rgba(15, 23, 42, 0.28)',
+    label: '#475569',
+    point: '#0284c7',
+    ideal: '#dc2626',
+  },
+} as const;
 
 export function ConstellationPlot({
   symI,
@@ -38,15 +52,9 @@ export function ConstellationPlot({
     }
 
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const p = PALETTES[theme];
 
-    const bg = cssVar('--bg-canvas', '#0b0f14');
-    const grid = cssVar('--grid-line', 'rgba(148,163,184,0.14)');
-    const axis = cssVar('--axis-line', 'rgba(148,163,184,0.32)');
-    const labelColor = cssVar('--text-muted', '#6c7c91');
-    const ptColor = cssVar('--accent-signal', '#38bdf8');
-    const idealColor = cssVar('--accent-ideal', '#f87171');
-
-    ctx.fillStyle = bg;
+    ctx.fillStyle = p.bg;
     ctx.fillRect(0, 0, size, size);
 
     // Compute symmetric auto-scaled axis limit
@@ -73,7 +81,7 @@ export function ConstellationPlot({
     const toY = (v: number) => pad + ((limit - v) / (2 * limit)) * plotSize;
 
     // Grid lines (4x4)
-    ctx.strokeStyle = grid;
+    ctx.strokeStyle = p.grid;
     ctx.lineWidth = 1;
     ctx.beginPath();
     for (let g = 0; g <= 4; g++) {
@@ -88,7 +96,7 @@ export function ConstellationPlot({
     // Origin axes
     const cx = toX(0);
     const cy = toY(0);
-    ctx.strokeStyle = axis;
+    ctx.strokeStyle = p.axis;
     ctx.beginPath();
     ctx.moveTo(cx, pad);
     ctx.lineTo(cx, pad + plotSize);
@@ -97,7 +105,7 @@ export function ConstellationPlot({
     ctx.stroke();
 
     // Axis limit labels
-    ctx.fillStyle = labelColor;
+    ctx.fillStyle = p.label;
     ctx.font = '10px "JetBrains Mono", monospace';
     ctx.textAlign = 'center';
     ctx.fillText(`-${limit.toFixed(1)}`, pad + 10, size - 6);
@@ -112,7 +120,7 @@ export function ConstellationPlot({
     ctx.rect(pad, pad, plotSize, plotSize);
     ctx.clip();
 
-    ctx.fillStyle = ptColor;
+    ctx.fillStyle = p.point;
     ctx.globalAlpha = symI.length > 1000 ? 0.55 : 0.8;
     const r = symI.length > 1500 ? 1.5 : 2.1;
     for (let k = 0; k < symI.length; k++) {
@@ -124,7 +132,7 @@ export function ConstellationPlot({
     // Ideal reference markers (crisp X)
     if (showIdeal && idealI.length > 0) {
       ctx.globalAlpha = 1.0;
-      ctx.strokeStyle = idealColor;
+      ctx.strokeStyle = p.ideal;
       ctx.lineWidth = 1.6;
       const arm = 4;
       ctx.beginPath();
