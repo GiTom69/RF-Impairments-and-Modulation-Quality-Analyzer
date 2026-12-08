@@ -276,6 +276,33 @@ class TestArchitectureAndState(unittest.TestCase):
         self.assertEqual(labels["id-2"], "IQ Gain Mismatch #2")
         self.assertEqual(labels["id-3"], "PA Nonlinearity (Simple)")
 
+    def test_plots_panel_downsampling_autoscale_and_unique_ideal(self) -> None:
+        from rf_analyzer.gui.plots_panel import (
+            _downsample_spectrum,
+            _get_spectrum_y_range,
+            _render_constellation_figure,
+        )
+        freqs = np.linspace(-4e6, 4e6, 20000)
+        psd_db = -40.0 * np.ones_like(freqs)
+        psd_db[10000] = 5.0
+        f_ds, p_ds = _downsample_spectrum(freqs, psd_db, max_points=2048)
+        self.assertLessEqual(len(f_ds), 2048)
+        self.assertAlmostEqual(float(np.max(p_ds)), 5.0, places=6)
+
+        y_min, y_max = _get_spectrum_y_range(p_ds)
+        self.assertGreater(y_max, 5.0)
+        self.assertLess(y_min, -40.0)
+
+        ideal = np.tile(np.array([1 + 1j, -1 + 1j, -1 - 1j, 1 - 1j]), 256)
+        fig = _render_constellation_figure(
+            {"symbols": ideal * 2.0, "ideal_symbols": ideal},
+            show_ideal=True,
+        )
+        # Ideal trace must be deduplicated to 4 unique constellation points
+        self.assertEqual(len(fig.data[1].x), 4)
+        # Auto-scaled range must accommodate 2.0x symbols without clipping
+        self.assertGreater(fig.layout.xaxis.range[1], 2.0)
+
 
 if __name__ == "__main__":
     unittest.main()
