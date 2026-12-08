@@ -5,7 +5,8 @@ import rf_analyzer  # noqa: F401 — ensures bootstrap runs before ChainManager 
 from rf_analyzer.gui.controls_panel import initialize_control_state, render_controls
 from rf_analyzer.gui.plots_panel import render_information_chain, render_metrics, render_visualizations
 from rf_analyzer.impairments.adc_quantization import quantize
-from rf_analyzer.utils.fft_utils import compute_power_spectrum
+from rf_analyzer.blocks.base import extract_symbols
+from rf_analyzer.utils.fft_utils import compute_obw_bounds, compute_power_spectrum
 
 
 _PIPELINE_RESULT_CACHE_KEY = "pipeline_result_cache"
@@ -216,43 +217,33 @@ def _compute_evm_percent(rx: np.ndarray, ref: np.ndarray) -> float:
 	return float(np.sqrt(np.mean(np.abs(error) ** 2) / ref_power) * 100.0)
 
 
-def _compute_acpr_db(psd: np.ndarray, freqs: np.ndarray) -> float:
-	if len(psd) < 30:
+def _compute_acpr_db(
+	psd: np.ndarray,
+	freqs: np.ndarray,
+	symbol_rate_hz: float = 1e6,
+) -> float:
+	if len(psd) < 8 or len(freqs) != len(psd) or symbol_rate_hz <= 0:
 		return 0.0
-	freq_sorted_idx = np.argsort(freqs)
-	p = np.asarray(psd)[freq_sorted_idx]
-	n = len(p)
-	bw = max(n // 6, 1)
-	center = n // 2
-	main_start = max(center - bw // 2, 0)
-	main_end = min(main_start + bw, n)
-	left_start = max(main_start - bw, 0)
-	left_end = main_start
-	right_start = main_end
-	right_end = min(main_end + bw, n)
-	left = np.sum(p[left_start:left_end])
-	main = np.sum(p[main_start:main_end])
-	right = np.sum(p[right_start:right_end])
+	f = np.asarray(freqs, dtype=np.float64)
+	p = np.asarray(psd, dtype=np.float64)
+	half_bw = 0.5 * float(symbol_rate_hz)
+	main_mask = np.abs(f) <= half_bw
+	left_mask = (f >= -3.0 * half_bw) & (f < -half_bw)
+	right_mask = (f > half_bw) & (f <= 3.0 * half_bw)
+	main = float(np.sum(p[main_mask]))
+	if main <= 0.0:
+		return 0.0
+	left = float(np.sum(p[left_mask]))
+	right = float(np.sum(p[right_mask]))
 	adj = max(left, right)
-	if main <= 0:
-		return 0.0
-	return float(10 * np.log10((adj + 1e-15) / (main + 1e-15)))
+	if adj <= 0.0:
+		return -120.0
+	return float(10.0 * np.log10((adj + 1e-18) / (main + 1e-18)))
 
 
 def _compute_obw_hz(psd: np.ndarray, freqs: np.ndarray, power_fraction: float = 0.99) -> float:
-	if len(psd) == 0:
-		return 0.0
-	order = np.argsort(freqs)
-	f = np.asarray(freqs)[order]
-	p = np.asarray(psd)[order]
-	total = np.sum(p)
-	if total <= 0:
-		return 0.0
-	cum = np.cumsum(p)
-	lower = np.searchsorted(cum, (1 - power_fraction) * total / 2)
-	upper = np.searchsorted(cum, (1 + power_fraction) * total / 2)
-	upper = min(max(upper, lower), len(f) - 1)
-	return float(abs(f[upper] - f[lower]))
+	obw, _, _ = compute_obw_bounds(freqs, psd, power_threshold=power_fraction)
+	return obw
 
 
 def _compute_snr_db(reference: np.ndarray, observed: np.ndarray) -> float:
@@ -276,26 +267,32 @@ def _compute_stage_metrics(
 	modulation_type: str,
 	spectrum_signal: np.ndarray | None = None,
 	sampling_rate_hz: float = 1e6,
+	symbol_rate_hz: float = 1e6,
 ) -> dict:
-	stage_bits = _demodulate_bits(stage_symbols, modulation_type)[: len(reference_bits)]
-	bit_errors = int(np.sum(stage_bits != reference_bits))
-	ber = bit_errors / len(reference_bits) if len(reference_bits) else 0.0
+	stage_bits = _demodulate_bits(stage_symbols, modulation_type)
+	n_bits = min(len(stage_bits), len(reference_bits))
+	bit_errors = int(np.sum(stage_bits[:n_bits] != reference_bits[:n_bits]))
+	ber = bit_errors / n_bits if n_bits else 0.0
 	fft_signal = stage_symbols if spectrum_signal is None else spectrum_signal
 	freqs, psd = compute_power_spectrum(fft_signal, sampling_rate=sampling_rate_hz)
 	ev_percent = _compute_evm_percent(stage_symbols, reference_symbols)
 	ev_ratio = max(ev_percent / 100.0, 1e-12)
-	acpr_db = _compute_acpr_db(psd, freqs)
-	obw_hz = _compute_obw_hz(psd, freqs)
+	acpr_db = _compute_acpr_db(psd, freqs, symbol_rate_hz=symbol_rate_hz)
+	obw_hz, obw_lower_hz, obw_upper_hz = compute_obw_bounds(freqs, psd)
+	mer_db = _compute_snr_db(reference_symbols, stage_symbols)
 	return {
 		"freqs": freqs,
-		"psd_db": 10 * np.log10(psd + 1e-15),
+		"psd_db": 10 * np.log10(psd + 1e-18),
 		"acpr_db": acpr_db,
 		"obw_hz": obw_hz,
+		"obw_bounds_hz": (obw_lower_hz, obw_upper_hz),
+		"symbol_rate_hz": symbol_rate_hz,
 		"metrics": {
 			"evm_percent": ev_percent,
 			"evm_db": float(20 * np.log10(ev_ratio)),
 			"ber": ber,
-			"snr_db": _compute_snr_db(reference_symbols, stage_symbols),
+			"snr_db": mer_db,
+			"mer_db": mer_db,
 		},
 	}
 
@@ -308,6 +305,7 @@ def _build_stage_result(
 	modulation_type: str,
 	spectrum_signal: np.ndarray,
 	sampling_rate_hz: float,
+	symbol_rate_hz: float = 1e6,
 ) -> dict:
 	return {
 		"name": name,
@@ -320,6 +318,7 @@ def _build_stage_result(
 			modulation_type,
 			spectrum_signal=spectrum_signal,
 			sampling_rate_hz=sampling_rate_hz,
+			symbol_rate_hz=symbol_rate_hz,
 		),
 	}
 
@@ -536,14 +535,12 @@ def _execute_pipeline(chain: list) -> list[dict]:
 			padded_bits: np.ndarray = context.get("padded_bits", np.array([], dtype=np.uint8))
 			modulation_type: str = context.get("modulation_type", "BPSK")
 			sampling_rate_hz: float = float(context.get("sampling_rate_hz", 1e6))
-			sps: int = max(int(context.get("samples_per_symbol", 1)), 1)
+			symbol_rate_hz: float = float(context.get("symbol_rate_hz", 1e6))
 
 			if signal.size == 0:
 				stage_symbols = ideal_symbols.copy() if ideal_symbols.size else np.array([], dtype=np.complex128)
-			elif sps <= 1:
-				stage_symbols = signal.astype(np.complex128)
 			else:
-				stage_symbols = signal[::sps].astype(np.complex128)
+				stage_symbols = extract_symbols(signal, context)
 
 			spectrum_signal = signal if signal.size else stage_symbols
 			stage_result = _build_stage_result(
@@ -554,6 +551,7 @@ def _execute_pipeline(chain: list) -> list[dict]:
 				modulation_type,
 				spectrum_signal,
 				sampling_rate_hz,
+				symbol_rate_hz=symbol_rate_hz,
 			)
 			stage_result["instance_id"] = block.instance_id
 			stage_results.append(stage_result)

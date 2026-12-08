@@ -104,7 +104,10 @@ class IQModulatorBlock(ProcessingBlock):
         context["ideal_symbols"] = tx_symbols
         context["modulation_type"] = modulation_type
         context["samples_per_symbol"] = samples_per_symbol
+        context["symbol_rate_hz"] = 1e6
         context["sampling_rate_hz"] = sampling_rate_hz
+        context["tx_signal_power"] = float(np.mean(np.abs(iq_waveform) ** 2)) if iq_waveform.size else 1.0
+        context.pop("rrc_taps", None)
 
         return BlockResult(
             output_signal=iq_waveform,

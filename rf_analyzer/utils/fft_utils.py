@@ -25,24 +25,40 @@ def compute_fft(signal: np.ndarray, sampling_rate: float) -> tuple[np.ndarray, n
     
     return freqs, magnitudes
 
-def compute_power_spectrum(signal: np.ndarray, sampling_rate: float) -> tuple[np.ndarray, np.ndarray]:
-    """
-    Compute the power spectrum of a signal.
+def compute_power_spectrum(
+    signal: np.ndarray,
+    sampling_rate: float,
+    nperseg: int = 1024,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Compute Hann-windowed Welch Power Spectral Density (W/Hz) in pure NumPy.
 
-    Parameters:
-    signal (np.ndarray): The input signal to analyze.
-    sampling_rate (float): The sampling rate of the signal in Hz.
-
-    Returns:
-    freqs (np.ndarray): The frequency bins corresponding to the power spectrum.
-    power_spectrum (np.ndarray): The power spectrum of the signal.
+    Returns (freqs_hz, psd_w_per_hz) sorted from -fs/2 to +fs/2.
     """
-    freqs, magnitudes = compute_fft(signal, sampling_rate)
-    
-    # Power spectrum is the square of the magnitudes
-    power_spectrum = magnitudes ** 2
-    
-    return freqs, power_spectrum
+    sig = np.asarray(signal, dtype=np.complex128)
+    n = len(sig)
+    if n == 0 or sampling_rate <= 0:
+        return np.array([], dtype=np.float64), np.array([], dtype=np.float64)
+
+    seg_len = min(n, max(int(nperseg), 16))
+    hop = max(seg_len // 2, 1)
+    window = np.hanning(seg_len)
+    win_energy = float(np.sum(window ** 2))
+    if win_energy <= 0.0:
+        win_energy = float(seg_len)
+
+    num_segments = max((n - seg_len) // hop + 1, 1)
+    psd_acc = np.zeros(seg_len, dtype=np.float64)
+    for i in range(num_segments):
+        start = i * hop
+        segment = sig[start : start + seg_len]
+        if len(segment) < seg_len:
+            segment = np.pad(segment, (0, seg_len - len(segment)))
+        spectrum = np.fft.fft(segment * window)
+        psd_acc += (np.abs(spectrum) ** 2) / (win_energy * float(sampling_rate))
+
+    psd = np.fft.fftshift(psd_acc / float(num_segments))
+    freqs = np.fft.fftshift(np.fft.fftfreq(seg_len, d=1.0 / float(sampling_rate)))
+    return freqs, psd
 
 def compute_spectrogram(signal: np.ndarray, sampling_rate: float, window_size: int, hop_size: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """

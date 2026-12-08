@@ -24,14 +24,23 @@ class ChannelAWGNBlock(ProcessingBlock):
         snr_db = float(self.get_param("snr_db", 20))
 
         rng = np.random.default_rng(int(self.seed))
-        signal_power = np.mean(np.abs(input_signal) ** 2) if input_signal.size else 0.0
-        if signal_power <= 0:
+        ref_power = float(context.get("tx_signal_power", 0.0))
+        if ref_power <= 0.0:
+            ref_power = float(np.mean(np.abs(input_signal) ** 2)) if input_signal.size else 0.0
+
+        if ref_power <= 0.0 or input_signal.size == 0:
             output = input_signal.astype(np.complex128)
         else:
-            noise_power = signal_power / (10.0 ** (snr_db / 10.0))
+            sps = max(int(context.get("samples_per_symbol", 1)), 1)
+            has_matched_filter = (
+                context.get("rrc_taps") is not None
+                or context.get("use_integrate_and_dump", False)
+            )
+            osr_scale = float(sps) if has_matched_filter else 1.0
+            noise_power = (ref_power * osr_scale) / (10.0 ** (snr_db / 10.0))
             n = len(input_signal)
-            noise = (rng.normal(0, np.sqrt(noise_power / 2), n)
-                     + 1j * rng.normal(0, np.sqrt(noise_power / 2), n))
+            sigma = np.sqrt(noise_power / 2.0)
+            noise = rng.normal(0.0, sigma, n) + 1j * rng.normal(0.0, sigma, n)
             output = (input_signal + noise).astype(np.complex128)
 
         return BlockResult(

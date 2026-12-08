@@ -11,8 +11,9 @@ from rf_analyzer.blocks.impairments.iq_gain_mismatch import IQGainMismatchBlock
 from rf_analyzer.blocks.impairments.iq_phase_mismatch import IQPhaseMismatchBlock
 from rf_analyzer.blocks.impairments.pa_nonlinearity_simple import PANonlinearitySimpleBlock
 from rf_analyzer.blocks.impairments.phase_noise_simple import PhaseNoiseSimpleBlock
+from rf_analyzer.blocks.pulse_shaping.rrc_filter import RRCFilterBlock
 from rf_analyzer.gui.main_window import _compute_stage_metrics
-from rf_analyzer.utils.fft_utils import compute_OBW, compute_SNR, compute_spectrogram
+from rf_analyzer.utils.fft_utils import compute_OBW, compute_SNR, compute_power_spectrum, compute_spectrogram
 
 
 class TestModulationRoundTrip(unittest.TestCase):
@@ -168,6 +169,96 @@ class TestSpectralMetrics(unittest.TestCase):
         self.assertEqual(len(freqs), 0)
         self.assertEqual(len(times), 0)
         self.assertEqual(spec.size, 0)
+
+    def test_rrc_pulse_shaping_zero_isi_obw_and_matched_awgn(self) -> None:
+        bs = BitSourceBlock(seed=42)
+        mod = IQModulatorBlock(seed=42)
+        rrc = RRCFilterBlock(seed=42)
+        ch = ChannelAWGNBlock(seed=42)
+
+        ctx: dict = {}
+        bs.process(np.array([], dtype=np.complex128), ctx)
+        mod.controls["modulation_type"] = "16-QAM"
+        mod.controls["samples_per_symbol"] = 8
+        r_mod = mod.process(np.array([], dtype=np.complex128), ctx)
+
+        rrc.controls["rolloff"] = 0.35
+        rrc.controls["span_symbols"] = 12
+        r_rrc = rrc.process(r_mod.output_signal, ctx)
+
+        # Interior symbols (excluding filter edge transient) should have very low ISI (<1% EVM)
+        m_rrc = _compute_stage_metrics(
+            r_rrc.ideal_symbols[12:-12],
+            r_rrc.symbols[12:-12],
+            ctx["tx_bits"][48:-48],
+            "16-QAM",
+            spectrum_signal=r_rrc.output_signal,
+            sampling_rate_hz=ctx["sampling_rate_hz"],
+            symbol_rate_hz=ctx["symbol_rate_hz"],
+        )
+        self.assertLess(m_rrc["metrics"]["evm_percent"], 1.0)
+        self.assertEqual(m_rrc["metrics"]["ber"], 0.0)
+
+        # RRC OBW (~1.35 MHz) must be dramatically tighter than rectangular (~6+ MHz at sps=8)
+        obw_rect = compute_OBW(r_mod.output_signal, ctx["sampling_rate_hz"])
+        obw_rrc = compute_OBW(r_rrc.output_signal, ctx["sampling_rate_hz"])
+        self.assertLess(obw_rrc, 1.5e6)
+        self.assertLess(obw_rrc, obw_rect * 0.5)
+
+        # AWGN at 20 dB Es/N0 with matched filter should yield ~10% EVM (~20 dB MER)
+        ch.controls["snr_db"] = 20.0
+        r_ch = ch.process(r_rrc.output_signal, ctx)
+        m_ch = _compute_stage_metrics(
+            r_ch.ideal_symbols[12:-12],
+            r_ch.symbols[12:-12],
+            ctx["tx_bits"][48:-48],
+            "16-QAM",
+            spectrum_signal=r_ch.output_signal,
+            sampling_rate_hz=ctx["sampling_rate_hz"],
+            symbol_rate_hz=ctx["symbol_rate_hz"],
+        )
+        self.assertAlmostEqual(m_ch["metrics"]["mer_db"], 20.0, delta=1.2)
+
+    def test_acpr_invariant_to_sps_and_psd_parseval(self) -> None:
+        bs = BitSourceBlock(seed=42)
+        mod = IQModulatorBlock(seed=42)
+        rrc = RRCFilterBlock(seed=42)
+        acprs = []
+        for sps in (4, 8):
+            ctx: dict = {}
+            bs.process(np.array([], dtype=np.complex128), ctx)
+            mod.controls["modulation_type"] = "16-QAM"
+            mod.controls["samples_per_symbol"] = sps
+            r_mod = mod.process(np.array([], dtype=np.complex128), ctx)
+            r_rrc = rrc.process(r_mod.output_signal, ctx)
+            m = _compute_stage_metrics(
+                r_rrc.ideal_symbols,
+                r_rrc.symbols,
+                ctx["tx_bits"],
+                "16-QAM",
+                spectrum_signal=r_rrc.output_signal,
+                sampling_rate_hz=ctx["sampling_rate_hz"],
+                symbol_rate_hz=ctx["symbol_rate_hz"],
+            )
+            acprs.append(m["acpr_db"])
+            # Parseval check: integral of PSD (W/Hz) * df ~= mean(|x|^2)
+            freqs, psd = compute_power_spectrum(r_rrc.output_signal, ctx["sampling_rate_hz"])
+            df = float(freqs[1] - freqs[0])
+            total_pwr = float(np.sum(psd) * df)
+            time_pwr = float(np.mean(np.abs(r_rrc.output_signal) ** 2))
+            self.assertAlmostEqual(total_pwr, time_pwr, delta=0.15)
+        self.assertAlmostEqual(acprs[0], acprs[1], delta=2.0)
+
+    def test_wiener_phase_noise_model(self) -> None:
+        pn = PhaseNoiseSimpleBlock(seed=77)
+        pn.controls["model"] = "Wiener (1/f^2)"
+        pn.controls["phase_noise_deg"] = 3.0
+        sig = np.ones(2048, dtype=np.complex128)
+        out = pn.process(sig, {"samples_per_symbol": 8}).output_signal
+        np.testing.assert_allclose(np.abs(out), 1.0, atol=1e-12)
+        # Adjacent phase increments should be correlated (smooth random walk)
+        phases = np.unwrap(np.angle(out))
+        self.assertGreater(float(np.std(phases)), float(np.std(np.diff(phases))))
 
 
 if __name__ == "__main__":

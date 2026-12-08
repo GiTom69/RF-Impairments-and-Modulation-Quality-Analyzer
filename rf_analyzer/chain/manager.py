@@ -22,6 +22,7 @@ _BLOCK_MODULES = [
     "rf_analyzer.blocks.fixed.iq_modulator",
     "rf_analyzer.blocks.fixed.channel_awgn",
     "rf_analyzer.blocks.fixed.adc_quantizer",
+    "rf_analyzer.blocks.pulse_shaping.rrc_filter",
     "rf_analyzer.blocks.impairments.iq_gain_mismatch",
     "rf_analyzer.blocks.impairments.iq_phase_mismatch",
     "rf_analyzer.blocks.impairments.phase_noise_simple",
