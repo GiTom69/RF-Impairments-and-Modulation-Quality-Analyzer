@@ -3,6 +3,7 @@ from __future__ import annotations
 import importlib
 import sys
 import uuid
+import zlib
 from typing import Any
 
 import streamlit as st
@@ -61,11 +62,12 @@ class ChainManager:
 
     # ------------------------------------------------------------------
     def _make_block(self, block_type: str, instance_id: str) -> ProcessingBlock:
-        """Instantiate a ProcessingBlock from the registry with the given instance_id."""
+        """Instantiate a ProcessingBlock from the registry with a unique per-instance seed."""
         cls = BLOCK_REGISTRY.get(block_type)
         if cls is None:
             raise ValueError(f"Unknown block type: {block_type!r}")
-        return cls(instance_id=instance_id)
+        instance_seed = zlib.crc32(instance_id.encode("utf-8")) & 0x7FFFFFFF
+        return cls(instance_id=instance_id, seed=instance_seed)
 
     # ------------------------------------------------------------------
     def get_chain(self) -> list[ProcessingBlock]:
@@ -106,7 +108,7 @@ class ChainManager:
 
     # ------------------------------------------------------------------
     def remove_block(self, instance_id: str) -> None:
-        """Remove a configurable block by instance_id.
+        """Remove a configurable block by instance_id and purge its session_state keys.
 
         Raises ValueError if instance_id belongs to a fixed anchor block.
         """
@@ -115,6 +117,18 @@ class ChainManager:
             raise ValueError("Cannot remove fixed anchor blocks from the chain")
         blocks: list[dict[str, str]] = st.session_state[_STATE_KEY]
         st.session_state[_STATE_KEY] = [b for b in blocks if b["instance_id"] != instance_id]
+
+        # Clean up orphaned per-block widget and visualization state keys.
+        prefixes = (f"{instance_id}_", f"viz_{instance_id}_")
+        suffix = f"_{instance_id}"
+        stale_keys = [
+            k for k in list(st.session_state.keys())
+            if isinstance(k, str) and (k.startswith(prefixes) or k.endswith(suffix))
+        ]
+        for key in stale_keys:
+            del st.session_state[key]
+        if st.session_state.get("selected_block_id") == instance_id:
+            st.session_state["selected_block_id"] = None
 
     # ------------------------------------------------------------------
     def move_block(self, instance_id: str, direction: str = "up") -> None:

@@ -2,56 +2,53 @@ from __future__ import annotations
 
 import streamlit as st
 
-import rf_analyzer  # noqa: F401 — triggers bootstrap so block files exist on disk
 
-
-_CATEGORY_ORDER = ["RF Impairments", "Pulse Shaping & Filtering"]
+_CATEGORY_ORDER = ["Pulse Shaping", "RF Impairments", "Pulse Shaping & Filtering"]
 
 _CARD_CSS = """
 <style>
 .bank-category-header {
-    font-size: 1rem;
+    font-size: 0.95rem;
     font-weight: 700;
-    color: #a0aec0;
+    color: var(--text-color);
+    opacity: 0.75;
     letter-spacing: 0.08em;
     text-transform: uppercase;
     margin-top: 0.5rem;
     margin-bottom: 0.25rem;
 }
 .bank-card {
-    border: 1px solid #2d3748;
+    border: 1px solid rgba(128, 128, 128, 0.35);
     border-radius: 8px;
     padding: 0.6rem 0.75rem 0.4rem 0.75rem;
-    background: #1a202c;
+    background: var(--secondary-background-color);
     margin-bottom: 0.25rem;
 }
 .bank-card-name {
     font-size: 0.9rem;
     font-weight: 600;
-    color: #e2e8f0;
+    color: var(--text-color);
     margin-bottom: 0.3rem;
 }
 </style>
 """
 
 
-def render_bank() -> None:
+def render_bank(cm=None) -> None:
     """Render the Block Bank panel.
 
     Displays all non-fixed ProcessingBlock types grouped by bank_category.
-    Each block shows its display_name and an Add button that appends a new
-    instance to the ChainManager's configurable zone.
+    Each block shows its display_name and an Add button using on_click callbacks
+    to avoid redundant reruns.
     """
     from rf_analyzer.blocks.registry import BLOCK_REGISTRY
-    from rf_analyzer.chain.manager import ChainManager
+    if cm is None:
+        from rf_analyzer.chain.manager import ChainManager
+        cm = ChainManager()
 
     st.markdown(_CARD_CSS, unsafe_allow_html=True)
-
     st.markdown("### 🔧 Block Bank")
 
-    cm = ChainManager()
-
-    # Build category → [(block_type, cls), ...] map, excluding fixed anchors.
     categories: dict[str, list[tuple[str, type]]] = {}
     for block_type, cls in BLOCK_REGISTRY.items():
         if getattr(cls, "bank_category", "") == "fixed":
@@ -63,7 +60,6 @@ def render_bank() -> None:
         st.info("No impairment blocks are registered yet.")
         return
 
-    # Render categories in defined order, then any extras alphabetically.
     ordered_cats = [c for c in _CATEGORY_ORDER if c in categories]
     ordered_cats += sorted(c for c in categories if c not in _CATEGORY_ORDER)
 
@@ -82,7 +78,10 @@ def render_bank() -> None:
                     f"</div>",
                     unsafe_allow_html=True,
                 )
-                btn_key = f"bank_add_{block_type}"
-                if st.button("＋ Add", key=btn_key, use_container_width=True):
-                    cm.add_block(block_type)
-                    st.rerun()
+                st.button(
+                    "＋ Add",
+                    key=f"bank_add_{block_type}",
+                    on_click=cm.add_block,
+                    args=(block_type,),
+                    use_container_width=True,
+                )

@@ -1,24 +1,27 @@
 from __future__ import annotations
 
+from collections import Counter
+
 import streamlit as st
 
-import rf_analyzer  # noqa: F401 — triggers bootstrap so block files exist on disk
 
 _CHAIN_CSS = """
 <style>
 .chain-header {
-    font-size: 0.75rem;
+    font-size: 0.78rem;
     font-weight: 700;
-    color: #e2e8f0;
+    color: var(--text-color);
+    background: var(--secondary-background-color);
     text-align: center;
-    padding: 0.3rem 0.2rem;
+    padding: 0.35rem 0.25rem;
     border-radius: 6px 6px 0 0;
     margin-bottom: 0.15rem;
 }
 .chain-arrow-cell {
     text-align: center;
     font-size: 1.5rem;
-    color: #718096;
+    color: var(--text-color);
+    opacity: 0.55;
     padding-top: 1.6rem;
 }
 </style>
@@ -39,42 +42,54 @@ def _init_block_state(instance_id: str) -> None:
             st.session_state[key] = False
 
 
-def render_chain() -> None:
+def _select_block(instance_id: str) -> None:
+    st.session_state["selected_block_id"] = instance_id
+
+
+def disambiguate_block_names(chain: list) -> dict[str, str]:
+    """Return {instance_id: display_label} adding #1/#2 suffixes for duplicate block types."""
+    counts = Counter(b.block_type for b in chain)
+    seen: dict[str, int] = {}
+    labels: dict[str, str] = {}
+    for b in chain:
+        if counts[b.block_type] > 1:
+            idx = seen.get(b.block_type, 0) + 1
+            seen[b.block_type] = idx
+            labels[b.instance_id] = f"{b.display_name} #{idx}"
+        else:
+            labels[b.instance_id] = b.display_name
+    return labels
+
+
+def render_chain(cm=None) -> None:
     """Render the Signal Chain UI panel.
 
     Displays the full processing chain as a horizontal row of block cards with
-    arrows between them.  Fixed anchor blocks (BitSource, IQModulator,
-    ChannelAWGN, ADCQuantizer) appear without reorder or remove controls.
-    Configurable blocks show ▲ / ▼ / ✕ buttons.  Clicking *Select* on a block
-    stores its instance_id in st.session_state["selected_block_id"].  Each
-    block also has per-block Spectrum / Constellation / Metrics checkboxes that
-    control what is shown in the visualisation area.
+    arrows between them. Configurable blocks show <- / ✕ / -> buttons using
+    on_click callbacks to avoid double reruns.
     """
-    from rf_analyzer.chain.manager import ChainManager
+    if cm is None:
+        from rf_analyzer.chain.manager import ChainManager
+        cm = ChainManager()
 
     st.markdown(_CHAIN_CSS, unsafe_allow_html=True)
     st.markdown("### 🔗 Signal Chain")
 
-    cm = ChainManager()
     chain = cm.get_chain()
-
     if not chain:
         st.info("No blocks in chain.")
         return
 
-    # Initialise global state keys.
     if "selected_block_id" not in st.session_state:
         st.session_state["selected_block_id"] = None
 
     for block in chain:
-        _init_block_state(block.instance_id)
+        if block.block_type != "bit_source":
+            _init_block_state(block.instance_id)
 
-    # Build column width list: [block, arrow, block, arrow, ..., block].
+    labels = disambiguate_block_names(chain)
     n = len(chain)
-    widths: list[int] = []
-    for i in range(2 * n - 1):
-        widths.append(3 if i % 2 == 0 else 1)
-
+    widths: list[int] = [3 if i % 2 == 0 else 1 for i in range(2 * n - 1)]
     cols = st.columns(widths)
 
     configurable_entries = cm.get_configurable_entries()
@@ -86,78 +101,70 @@ def render_chain() -> None:
         is_fixed = cm.is_fixed(block.instance_id)
 
         with block_col:
-            # ---- Block header card ----------------------------------------
             if is_selected:
-                header_bg = "#1e4a8a"
                 border_col = "#4299e1"
             elif is_fixed:
-                header_bg = "#2d3748"
-                border_col = "#4a5568"
+                border_col = "#718096"
             else:
-                header_bg = "#22303c"
                 border_col = "#38a169"
 
             st.markdown(
                 f"<div class='chain-header' "
-                f"style='background:{header_bg}; border: 2px solid {border_col};'>"
-                f"{block.display_name}"
+                f"style='border: 2px solid {border_col};'>"
+                f"{labels[block.instance_id]}"
                 f"</div>",
                 unsafe_allow_html=True,
             )
 
-            # ---- Select button --------------------------------------------
             select_label = "✔ Selected" if is_selected else "Select"
-            if st.button(
+            st.button(
                 select_label,
                 key=f"chain_sel_{block.instance_id}",
+                on_click=_select_block,
+                args=(block.instance_id,),
+                disabled=is_selected,
                 use_container_width=True,
-            ):
-                st.session_state["selected_block_id"] = block.instance_id
-                st.rerun()
+            )
 
-            # ---- Reorder / remove buttons (configurable blocks only) ------
             if not is_fixed:
                 c_idx = configurable_ids.index(block.instance_id)
                 n_cfg = len(configurable_ids)
                 btn_cols = st.columns(3)
                 with btn_cols[0]:
-                    if st.button(
+                    st.button(
                         "<-",
                         key=f"chain_up_{block.instance_id}",
                         help="Move earlier in chain",
+                        on_click=cm.move_block,
+                        args=(block.instance_id, "up"),
                         disabled=(c_idx == 0),
                         use_container_width=True,
-                    ):
-                        cm.move_block(block.instance_id, "up")
-                        st.rerun()
-                with btn_cols[2]:
-                    if st.button(
-                        "->",
-                        key=f"chain_dn_{block.instance_id}",
-                        help="Move later in chain",
-                        disabled=(c_idx == n_cfg - 1),
-                        use_container_width=True,
-                    ):
-                        cm.move_block(block.instance_id, "down")
-                        st.rerun()
+                    )
                 with btn_cols[1]:
-                    if st.button(
+                    st.button(
                         "✕",
                         key=f"chain_rm_{block.instance_id}",
                         help="Remove from chain",
+                        on_click=cm.remove_block,
+                        args=(block.instance_id,),
                         use_container_width=True,
-                    ):
-                        cm.remove_block(block.instance_id)
-                        if st.session_state.get("selected_block_id") == block.instance_id:
-                            st.session_state["selected_block_id"] = None
-                        st.rerun()
+                    )
+                with btn_cols[2]:
+                    st.button(
+                        "->",
+                        key=f"chain_dn_{block.instance_id}",
+                        help="Move later in chain",
+                        on_click=cm.move_block,
+                        args=(block.instance_id, "down"),
+                        disabled=(c_idx == n_cfg - 1),
+                        use_container_width=True,
+                    )
 
-            # ---- Viz checkboxes -------------------------------------------
-            st.checkbox("Spectrum", key=_viz_key(block.instance_id, "spectrum"))
-            st.checkbox("Constellation", key=_viz_key(block.instance_id, "constellation"))
-            st.checkbox("Metrics", key=_viz_key(block.instance_id, "metrics"))
+            if block.block_type != "bit_source":
+                st.checkbox("Spectrum", key=_viz_key(block.instance_id, "spectrum"))
+                st.checkbox("Constellation", key=_viz_key(block.instance_id, "constellation"))
+                st.checkbox("Metrics", key=_viz_key(block.instance_id, "metrics"))
 
-        # ---- Arrow between blocks -----------------------------------------
         if i < n - 1:
             with cols[i * 2 + 1]:
                 st.markdown(

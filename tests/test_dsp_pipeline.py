@@ -261,5 +261,21 @@ class TestSpectralMetrics(unittest.TestCase):
         self.assertGreater(float(np.std(phases)), float(np.std(np.diff(phases))))
 
 
+class TestArchitectureAndState(unittest.TestCase):
+    def test_package_init_has_no_bootstrap_side_effects(self) -> None:
+        import rf_analyzer
+        self.assertFalse(hasattr(rf_analyzer, "_bootstrap_blocks"))
+
+    def test_disambiguate_duplicate_block_names(self) -> None:
+        from rf_analyzer.gui.chain_panel import disambiguate_block_names
+        b1 = IQGainMismatchBlock(instance_id="id-1")
+        b2 = IQGainMismatchBlock(instance_id="id-2")
+        b3 = PANonlinearitySimpleBlock(instance_id="id-3")
+        labels = disambiguate_block_names([b1, b2, b3])
+        self.assertEqual(labels["id-1"], "IQ Gain Mismatch #1")
+        self.assertEqual(labels["id-2"], "IQ Gain Mismatch #2")
+        self.assertEqual(labels["id-3"], "PA Nonlinearity (Simple)")
+
+
 if __name__ == "__main__":
     unittest.main()
