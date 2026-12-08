@@ -85,6 +85,10 @@ def _sample_symbols_from_waveform(signal: np.ndarray, samples_per_symbol: int) -
 
 
 def _demodulate_bits(rx_symbols: np.ndarray, modulation_type: str) -> np.ndarray:
+	rx_symbols = np.asarray(rx_symbols)
+	if len(rx_symbols) == 0:
+		return np.array([], dtype=np.uint8)
+
 	bps = _bits_per_symbol(modulation_type)
 
 	if modulation_type == "BPSK":
@@ -96,24 +100,23 @@ def _demodulate_bits(rx_symbols: np.ndarray, modulation_type: str) -> np.ndarray
 		return np.column_stack((bits_i, bits_q)).reshape(-1)
 
 	bits_per_axis = bps // 2
-	levels = np.arange(-(2**bits_per_axis - 1), 2**bits_per_axis, 2)
-	gray_order = np.array([_gray_code(index) for index in range(2**bits_per_axis)])
-	thresholds = (levels[:-1] + levels[1:]) / 2
+	levels = np.arange(-(2**bits_per_axis - 1), 2**bits_per_axis, 2, dtype=np.float64)
+	gray_order = np.array([_gray_code(index) for index in range(2**bits_per_axis)], dtype=np.int64)
+	thresholds = (levels[:-1] + levels[1:]) / 2.0
 
-	max_axis = np.max(np.abs(np.concatenate([rx_symbols.real, rx_symbols.imag])))
-	if max_axis == 0:
-		max_axis = 1.0
-	scale = levels[-1] / max_axis
+	m_order = 1 << bps
+	scale = np.sqrt(2.0 * (m_order - 1) / 3.0)
 	scaled_i = rx_symbols.real * scale
 	scaled_q = rx_symbols.imag * scale
 
 	indices_i = np.digitize(scaled_i, thresholds)
 	indices_q = np.digitize(scaled_q, thresholds)
-	binary_i = np.array([gray_order[idx] for idx in indices_i], dtype=int)
-	binary_q = np.array([gray_order[idx] for idx in indices_q], dtype=int)
+	binary_i = gray_order[indices_i]
+	binary_q = gray_order[indices_q]
 
-	bits_i = np.vstack([_int_to_bits(value, bits_per_axis) for value in binary_i])
-	bits_q = np.vstack([_int_to_bits(value, bits_per_axis) for value in binary_q])
+	shifts = np.arange(bits_per_axis - 1, -1, -1, dtype=np.int64)
+	bits_i = ((binary_i[:, None] >> shifts) & 1).astype(np.uint8)
+	bits_q = ((binary_q[:, None] >> shifts) & 1).astype(np.uint8)
 	return np.hstack((bits_i, bits_q)).reshape(-1).astype(np.uint8)
 
 
@@ -203,11 +206,14 @@ def _add_awgn(signal: np.ndarray, snr_db: float, rng: np.random.Generator) -> np
 
 
 def _compute_evm_percent(rx: np.ndarray, ref: np.ndarray) -> float:
-	error = rx - ref
-	ref_power = np.mean(np.abs(ref) ** 2)
+	n = min(len(rx), len(ref))
+	if n == 0:
+		return 0.0
+	error = rx[:n] - ref[:n]
+	ref_power = np.mean(np.abs(ref[:n]) ** 2)
 	if ref_power <= 0:
 		return 0.0
-	return float(np.sqrt(np.mean(np.abs(error) ** 2) / ref_power) * 100)
+	return float(np.sqrt(np.mean(np.abs(error) ** 2) / ref_power) * 100.0)
 
 
 def _compute_acpr_db(psd: np.ndarray, freqs: np.ndarray) -> float:
@@ -250,12 +256,17 @@ def _compute_obw_hz(psd: np.ndarray, freqs: np.ndarray, power_fraction: float = 
 
 
 def _compute_snr_db(reference: np.ndarray, observed: np.ndarray) -> float:
-	noise = observed - reference
-	noise_power = np.mean(np.abs(noise) ** 2)
-	signal_power = np.mean(np.abs(reference) ** 2)
-	if noise_power <= 0 or signal_power <= 0:
+	n = min(len(reference), len(observed))
+	if n == 0:
 		return 0.0
-	return float(10 * np.log10(signal_power / noise_power))
+	noise = observed[:n] - reference[:n]
+	noise_power = float(np.mean(np.abs(noise) ** 2))
+	signal_power = float(np.mean(np.abs(reference[:n]) ** 2))
+	if signal_power <= 0:
+		return 0.0
+	if noise_power <= 1e-30:
+		return float(np.inf)
+	return float(10.0 * np.log10(signal_power / noise_power))
 
 
 def _compute_stage_metrics(
