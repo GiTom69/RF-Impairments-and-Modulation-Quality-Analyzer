@@ -503,6 +503,7 @@ export default function App() {
         {/* Pinned Right Control Dock (Block Bank + Selected Block Settings) */}
         <SettingsDock
           block={selectedBlock}
+          preview={state?.selected_preview ?? null}
           registry={registry}
           onAddBlock={addBlock}
           onParamChange={setParam}

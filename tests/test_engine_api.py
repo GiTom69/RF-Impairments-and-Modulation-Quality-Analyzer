@@ -27,16 +27,16 @@ class TestPipelineEngine(unittest.TestCase):
 
     def test_add_reorder_param_and_remove_block(self) -> None:
         eng = PipelineEngine()
-        rrc_id = eng.add_block("rrc_filter")
+        ps_id = eng.add_block("pulse_shape")
         pa_id = eng.add_block("pa_nonlinearity_simple")
-        eng.set_viz(rrc_id, "spectrum", True)
+        eng.set_viz(ps_id, "spectrum", True)
         eng.set_param(pa_id, "pa_1dbcp_dbm", 5.0)
         eng.reorder_block(pa_id, 0)
         state = eng.run()
         types = [b["block_type"] for b in state["chain"]]
         self.assertEqual(
             types,
-            ["bit_source", "iq_modulator", "pa_nonlinearity_simple", "rrc_filter", "channel_awgn", "adc_quantizer"],
+            ["bit_source", "iq_modulator", "pa_nonlinearity_simple", "pulse_shape", "channel_awgn", "adc_quantizer"],
         )
         eng.remove_block(pa_id)
         state_after = eng.run()
@@ -49,8 +49,11 @@ class TestFastAPIWebSocket(unittest.TestCase):
         r = client.get("/api/registry")
         self.assertEqual(r.status_code, 200)
         block_types = {b["block_type"] for b in r.json()["blocks"]}
-        self.assertIn("rrc_filter", block_types)
-        self.assertIn("pa_nonlinearity_simple", block_types)
+        self.assertIn("pulse_shape", block_types)
+        self.assertIn("matched_filter", block_types)
+        self.assertIn("phase_noise_advanced", block_types)
+        self.assertIn("pa_nonlinearity_advanced", block_types)
+        self.assertIn("noise_figure", block_types)
 
         with client.websocket_connect("/ws/pipeline") as ws:
             init_msg = ws.receive_json()

@@ -1,19 +1,29 @@
 import { useMemo } from 'react';
 import { Plus, SlidersHorizontal } from 'lucide-react';
-import type { ChainBlock, RegistryBlock } from '../types';
+import { BlockPreviewWidget } from './BlockPreviewWidget';
+import type { BlockPreview, ChainBlock, RegistryBlock } from '../types';
 
 const CATEGORY_ORDER = ['Pulse Shaping', 'RF Impairments'];
 
 interface SettingsDockProps {
   block: ChainBlock | null;
+  preview: BlockPreview | null;
   registry: RegistryBlock[];
   onAddBlock: (blockType: string) => void;
   onParamChange: (instanceId: string, name: string, value: string | number) => void;
 }
 
-export function SettingsDock({ block, registry, onAddBlock, onParamChange }: SettingsDockProps) {
-  const schema = block
+export function SettingsDock({ block, preview, registry, onAddBlock, onParamChange }: SettingsDockProps) {
+  const rawSchema = block
     ? registry.find((r) => r.block_type === block.block_type)?.controls ?? []
+    : [];
+  const schema = block
+    ? rawSchema.filter((ctrl) => {
+        if (!ctrl.visible_when) return true;
+        return Object.entries(ctrl.visible_when).every(([depKey, allowed]) =>
+          allowed.includes(String(block.params[depKey] ?? ''))
+        );
+      })
     : [];
 
   const bankCategories = useMemo(() => {
@@ -100,7 +110,14 @@ export function SettingsDock({ block, registry, onAddBlock, onParamChange }: Set
             This block has no configurable parameters.
           </p>
         ) : (
-          <div className="flex flex-col gap-3.5">
+          <div className="flex flex-col gap-3">
+            {preview && (
+              <BlockPreviewWidget
+                instanceId={block.instance_id}
+                preview={preview}
+                onParamChange={onParamChange}
+              />
+            )}
             {schema.map((ctrl) => {
               const val = block.params[ctrl.name] ?? ctrl.default;
 

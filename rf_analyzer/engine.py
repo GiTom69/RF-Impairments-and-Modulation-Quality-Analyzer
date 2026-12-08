@@ -23,11 +23,15 @@ _BLOCK_MODULES = [
     "rf_analyzer.blocks.fixed.iq_modulator",
     "rf_analyzer.blocks.fixed.channel_awgn",
     "rf_analyzer.blocks.fixed.adc_quantizer",
-    "rf_analyzer.blocks.pulse_shaping.rrc_filter",
+    "rf_analyzer.blocks.pulse_shaping.pulse_shape",
+    "rf_analyzer.blocks.pulse_shaping.matched_filter",
     "rf_analyzer.blocks.impairments.iq_gain_mismatch",
     "rf_analyzer.blocks.impairments.iq_phase_mismatch",
     "rf_analyzer.blocks.impairments.phase_noise_simple",
+    "rf_analyzer.blocks.impairments.phase_noise_advanced",
     "rf_analyzer.blocks.impairments.pa_nonlinearity_simple",
+    "rf_analyzer.blocks.impairments.pa_nonlinearity_advanced",
+    "rf_analyzer.blocks.impairments.noise_figure",
 ]
 
 # Declarative UI control schemas so any frontend can render controls dynamically.
@@ -64,6 +68,173 @@ CONTROL_SCHEMAS: dict[str, list[dict[str, Any]]] = {
             "step": 1,
             "default": 8,
             "unit": "sps",
+        },
+    ],
+    "pulse_shape": [
+        {
+            "name": "filter_type",
+            "label": "Filter Type",
+            "type": "select",
+            "options": ["Root Raised Cosine", "Raised Cosine", "Gaussian", "Sinc", "Rectangular"],
+            "default": "Root Raised Cosine",
+        },
+        {
+            "name": "rolloff",
+            "label": "Roll-off / BT",
+            "type": "slider",
+            "min": 0.1,
+            "max": 0.9,
+            "step": 0.05,
+            "default": 0.35,
+            "visible_when": {"filter_type": ["Root Raised Cosine", "Raised Cosine", "Gaussian"]},
+        },
+        {
+            "name": "span_symbols",
+            "label": "Filter Span",
+            "type": "slider",
+            "min": 4,
+            "max": 16,
+            "step": 2,
+            "default": 8,
+            "unit": "sym",
+        },
+    ],
+    "matched_filter": [
+        {
+            "name": "filter_type",
+            "label": "Filter Type",
+            "type": "select",
+            "options": ["Root Raised Cosine", "Raised Cosine", "Gaussian", "Sinc", "Rectangular"],
+            "default": "Root Raised Cosine",
+        },
+        {
+            "name": "rolloff",
+            "label": "Roll-off / BT",
+            "type": "slider",
+            "min": 0.1,
+            "max": 0.9,
+            "step": 0.05,
+            "default": 0.35,
+            "visible_when": {"filter_type": ["Root Raised Cosine", "Raised Cosine", "Gaussian"]},
+        },
+        {
+            "name": "span_symbols",
+            "label": "Filter Span",
+            "type": "slider",
+            "min": 4,
+            "max": 16,
+            "step": 2,
+            "default": 8,
+            "unit": "sym",
+        },
+    ],
+    "phase_noise_advanced": [
+        {"name": "pn_10hz", "label": "10 Hz", "type": "slider", "min": -150.0, "max": 0.0, "step": 1.0, "default": -30.0, "unit": "dBc/Hz"},
+        {"name": "pn_100hz", "label": "100 Hz", "type": "slider", "min": -150.0, "max": 0.0, "step": 1.0, "default": -40.0, "unit": "dBc/Hz"},
+        {"name": "pn_1khz", "label": "1 kHz", "type": "slider", "min": -150.0, "max": 0.0, "step": 1.0, "default": -60.0, "unit": "dBc/Hz"},
+        {"name": "pn_10khz", "label": "10 kHz", "type": "slider", "min": -150.0, "max": 0.0, "step": 1.0, "default": -80.0, "unit": "dBc/Hz"},
+        {"name": "pn_100khz", "label": "100 kHz", "type": "slider", "min": -150.0, "max": 0.0, "step": 1.0, "default": -100.0, "unit": "dBc/Hz"},
+        {"name": "pn_1mhz", "label": "1 MHz", "type": "slider", "min": -150.0, "max": 0.0, "step": 1.0, "default": -120.0, "unit": "dBc/Hz"},
+        {"name": "seed", "label": "RNG Seed", "type": "number", "min": 0, "max": 2147483647, "step": 1, "default": 1234},
+    ],
+    "pa_nonlinearity_advanced": [
+        {
+            "name": "model",
+            "label": "AM-AM Model",
+            "type": "select",
+            "options": [
+                "Ideal Linear",
+                "Hard Limiter",
+                "Polynomial Nonlinear",
+                "Gain Compression",
+                "Rapp",
+                "Soft Saturation (Tanh)",
+            ],
+            "default": "Rapp",
+        },
+        {
+            "name": "gain_db",
+            "label": "Small-Signal Gain",
+            "type": "slider",
+            "min": -10.0,
+            "max": 12.0,
+            "step": 0.5,
+            "default": 0.0,
+            "unit": "dB",
+        },
+        {
+            "name": "sat_level",
+            "label": "Saturation / Clip Level",
+            "type": "slider",
+            "min": 0.2,
+            "max": 3.0,
+            "step": 0.05,
+            "default": 1.2,
+            "unit": "V",
+            "visible_when": {"model": ["Hard Limiter", "Rapp", "Soft Saturation (Tanh)"]},
+        },
+        {
+            "name": "smoothness_p",
+            "label": "Smoothness (p)",
+            "type": "slider",
+            "min": 0.5,
+            "max": 10.0,
+            "step": 0.25,
+            "default": 2.0,
+            "visible_when": {"model": ["Rapp"]},
+        },
+        {
+            "name": "ip3_db",
+            "label": "IIP3",
+            "type": "slider",
+            "min": 0.0,
+            "max": 25.0,
+            "step": 0.5,
+            "default": 10.0,
+            "unit": "dBr",
+            "visible_when": {"model": ["Polynomial Nonlinear"]},
+        },
+        {
+            "name": "p1db_db",
+            "label": "P1dB Compression",
+            "type": "slider",
+            "min": -10.0,
+            "max": 15.0,
+            "step": 0.5,
+            "default": 0.0,
+            "unit": "dBr",
+            "visible_when": {"model": ["Gain Compression"]},
+        },
+    ],
+    "noise_figure": [
+        {
+            "name": "nf_db",
+            "label": "Noise Figure (NF)",
+            "type": "slider",
+            "min": 0.0,
+            "max": 10.0,
+            "step": 0.5,
+            "default": 0.0,
+            "unit": "dB",
+        },
+        {
+            "name": "noise_floor_db",
+            "label": "Input Thermal Floor",
+            "type": "slider",
+            "min": -50.0,
+            "max": -10.0,
+            "step": 1.0,
+            "default": -28.0,
+            "unit": "dB",
+        },
+        {
+            "name": "seed",
+            "label": "RNG Seed",
+            "type": "number",
+            "min": 0,
+            "max": 2147483647,
+            "step": 1,
+            "default": 1234,
         },
     ],
     "rrc_filter": [
@@ -443,6 +614,65 @@ class PipelineEngine:
             return len(self._cache)
         return len(entries)
 
+    def _build_selected_preview(self, entries: list[dict[str, Any]]) -> dict[str, Any] | None:
+        sel = next((e for e in entries if e["instance_id"] == self.selected_block_id), None)
+        if sel is None:
+            return None
+        bt = sel["block_type"]
+        params = sel["params"]
+        if bt == "phase_noise_advanced":
+            from rf_analyzer.blocks.impairments.phase_noise_advanced import DECADES_HZ
+            labels = ["10Hz", "100Hz", "1kHz", "10kHz", "100kHz", "1MHz"]
+            return {
+                "kind": "ssb_profile",
+                "decades": [
+                    {
+                        "key": key,
+                        "label": lbl,
+                        "freq_hz": freq_hz,
+                        "db": float(params.get(key, default_db)),
+                    }
+                    for (key, freq_hz, default_db), lbl in zip(DECADES_HZ, labels)
+                ],
+            }
+        if bt == "pa_nonlinearity_advanced":
+            from rf_analyzer.blocks.impairments.pa_nonlinearity_advanced import evaluate_am_am
+            pin_db = np.linspace(-20.0, 12.0, 49)
+            r_in = 10.0 ** (pin_db / 20.0)
+            r_out = evaluate_am_am(
+                r_in,
+                model=str(params.get("model", "Rapp")),
+                gain_db=float(params.get("gain_db", 0.0)),
+                sat_level=float(params.get("sat_level", 1.2)),
+                smoothness_p=float(params.get("smoothness_p", 2.0)),
+                ip3_db=float(params.get("ip3_db", 10.0)),
+                p1db_db=float(params.get("p1db_db", 0.0)),
+            )
+            pout_db = 20.0 * np.log10(np.maximum(r_out, 1e-6))
+            linear_db = pin_db + float(params.get("gain_db", 0.0))
+            return {
+                "kind": "am_am",
+                "pin_db": np.round(pin_db, 2).tolist(),
+                "pout_db": np.round(pout_db, 2).tolist(),
+                "linear_db": np.round(linear_db, 2).tolist(),
+            }
+        if bt in ("pulse_shape", "matched_filter"):
+            from rf_analyzer.blocks.pulse_shaping.pulse_shape import design_pulse_taps
+            iq_entry = next((e for e in entries if e["block_type"] == "iq_modulator"), None)
+            sps = max(int(iq_entry["params"].get("samples_per_symbol", 8)) if iq_entry else 8, 2)
+            t_sym, taps = design_pulse_taps(
+                filter_type=str(params.get("filter_type", "Root Raised Cosine")),
+                sps=min(sps, 16),
+                rolloff=float(params.get("rolloff", 0.35)),
+                span_symbols=int(params.get("span_symbols", 8)),
+            )
+            return {
+                "kind": "impulse",
+                "t_sym": np.round(t_sym, 3).tolist(),
+                "taps": np.round(taps, 4).tolist(),
+            }
+        return None
+
     def run(self) -> dict[str, Any]:
         """Execute pipeline with prefix caching and return JSON-serializable state + stages."""
         t0 = time.perf_counter()
@@ -585,6 +815,7 @@ class PipelineEngine:
             "type": "pipeline_state",
             "compute_ms": compute_ms,
             "selected_block_id": self.selected_block_id,
+            "selected_preview": self._build_selected_preview(entries),
             "chain": chain_payload,
             "stages": stages,
             "warnings": warnings,

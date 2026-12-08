@@ -10,7 +10,25 @@ export interface ControlSchema {
   options?: string[];
   default: string | number;
   unit?: string;
+  visible_when?: Record<string, string[]>;
 }
+
+export type BlockPreview =
+  | {
+      kind: 'ssb_profile';
+      decades: { key: string; label: string; freq_hz: number; db: number }[];
+    }
+  | {
+      kind: 'am_am';
+      pin_db: number[];
+      pout_db: number[];
+      linear_db: number[];
+    }
+  | {
+      kind: 'impulse';
+      t_sym: number[];
+      taps: number[];
+    };
 
 export interface RegistryBlock {
   block_type: string;
@@ -63,6 +81,7 @@ export interface StageResult {
 export interface PipelineState {
   compute_ms: number;
   selected_block_id: string | null;
+  selected_preview?: BlockPreview | null;
   chain: ChainBlock[];
   stages: StageResult[];
   warnings: string[];

@@ -49,6 +49,7 @@ export function usePipeline() {
           setState({
             compute_ms: data.compute_ms,
             selected_block_id: data.selected_block_id,
+            selected_preview: data.selected_preview ?? null,
             chain: data.chain,
             stages: data.stages,
             warnings: data.warnings ?? [],
@@ -58,6 +59,7 @@ export function usePipeline() {
           setState({
             compute_ms: data.compute_ms,
             selected_block_id: data.selected_block_id,
+            selected_preview: data.selected_preview ?? null,
             chain: data.chain,
             stages: data.stages,
             warnings: data.warnings ?? [],
