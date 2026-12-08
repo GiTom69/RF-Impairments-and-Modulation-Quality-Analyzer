@@ -91,10 +91,8 @@ class IQModulatorBlock(ProcessingBlock):
         self.controls = {"modulation_type": "16-QAM", "samples_per_symbol": 8}
 
     def process(self, input_signal: np.ndarray, context: dict[str, Any]) -> BlockResult:
-        mod_key = f"{self.instance_id}_modulation_type"
-        sps_key = f"{self.instance_id}_samples_per_symbol"
-        modulation_type = st.session_state.get(mod_key, self.controls.get("modulation_type", "16-QAM"))
-        samples_per_symbol = max(int(st.session_state.get(sps_key, self.controls.get("samples_per_symbol", 8))), 1)
+        modulation_type = str(self.get_param("modulation_type", "16-QAM"))
+        samples_per_symbol = max(int(self.get_param("samples_per_symbol", 8)), 1)
 
         tx_bits = context.get("tx_bits", np.zeros(4096, dtype=np.uint8))
         tx_symbols, padded_bits = _generate_symbols(tx_bits, modulation_type)

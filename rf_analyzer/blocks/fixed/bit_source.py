@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from typing import Any
+import zlib
 
 import numpy as np
 import streamlit as st
@@ -9,7 +10,11 @@ from rf_analyzer.blocks.base import BlockResult, ProcessingBlock
 from rf_analyzer.blocks.registry import BLOCK_REGISTRY
 
 
-def _parse_source_bits(source_type: str, source_input: str, count: int = 4096) -> np.ndarray:
+def _parse_source_bits(
+    source_type: str,
+    source_input: str,
+    count: int = 4096,
+) -> tuple[np.ndarray, str | None]:
     if source_type == "Random":
         seed = None
         text = source_input.strip()
@@ -17,27 +22,27 @@ def _parse_source_bits(source_type: str, source_input: str, count: int = 4096) -
             try:
                 seed = int(text)
             except ValueError:
-                seed = abs(hash(text)) % (2**32)
+                seed = zlib.crc32(text.encode("utf-8")) & 0xFFFFFFFF
         rng = np.random.default_rng(seed)
-        return rng.integers(0, 2, size=count, dtype=np.uint8)
+        return rng.integers(0, 2, size=count, dtype=np.uint8), None
     if source_type == "File":
         try:
             with open(source_input, "r", encoding="utf-8") as fh:
                 text = fh.read()
-        except OSError:
-            return np.zeros(count, dtype=np.uint8)
+        except OSError as exc:
+            return np.zeros(count, dtype=np.uint8), f"Could not read bit file '{source_input}': {exc}"
         filtered = [c for c in text if c in ("0", "1")]
         if not filtered:
-            return np.zeros(count, dtype=np.uint8)
+            return np.zeros(count, dtype=np.uint8), f"Bit file '{source_input}' contains no '0'/'1' characters; using all zeros."
         bits = np.array([int(c) for c in filtered], dtype=np.uint8)
         if len(bits) >= count:
-            return bits[:count]
-        return np.tile(bits, int(np.ceil(count / len(bits))))[:count]
+            return bits[:count], None
+        return np.tile(bits, int(np.ceil(count / len(bits))))[:count], None
     filtered = [c for c in source_input if c in ("0", "1")]
     if not filtered:
-        return np.zeros(count, dtype=np.uint8)
+        return np.zeros(count, dtype=np.uint8), "Binary string contains no '0'/'1' characters; using all zeros."
     bits = np.array([int(c) for c in filtered], dtype=np.uint8)
-    return np.tile(bits, int(np.ceil(count / len(bits))))[:count]
+    return np.tile(bits, int(np.ceil(count / len(bits))))[:count], None
 
 
 class BitSourceBlock(ProcessingBlock):
@@ -52,13 +57,13 @@ class BitSourceBlock(ProcessingBlock):
         self.controls = {"source_type": "Random", "source_input": "12345"}
 
     def process(self, input_signal: np.ndarray, context: dict[str, Any]) -> BlockResult:
-        source_type_key = f"{self.instance_id}_source_type"
-        source_input_key = f"{self.instance_id}_source_input"
-        source_type = st.session_state.get(source_type_key, self.controls.get("source_type", "Random"))
-        source_input = str(st.session_state.get(source_input_key, self.controls.get("source_input", "12345")))
+        source_type = str(self.get_param("source_type", "Random"))
+        source_input = str(self.get_param("source_input", "12345"))
 
-        tx_bits = _parse_source_bits(source_type, source_input, count=4096)
+        tx_bits, warning = _parse_source_bits(source_type, source_input, count=4096)
         context["tx_bits"] = tx_bits
+        if warning:
+            context.setdefault("warnings", []).append(warning)
 
         return BlockResult(
             output_signal=np.array([], dtype=np.complex128),

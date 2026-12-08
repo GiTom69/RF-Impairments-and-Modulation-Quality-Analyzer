@@ -5,7 +5,7 @@ from typing import Any
 import numpy as np
 import streamlit as st
 
-from rf_analyzer.blocks.base import BlockResult, ProcessingBlock
+from rf_analyzer.blocks.base import BlockResult, ProcessingBlock, extract_symbols
 from rf_analyzer.blocks.registry import BLOCK_REGISTRY
 
 
@@ -21,15 +21,12 @@ class PhaseNoiseSimpleBlock(ProcessingBlock):
 
     def __init__(self, instance_id: str | None = None, seed: int = 1234) -> None:
         super().__init__(instance_id=instance_id, seed=seed)
-        self.controls = {"phase_noise_deg": 0, "seed": seed}
+        self.controls = {"phase_noise_deg": 0.0, "seed": seed}
 
     # ------------------------------------------------------------------
     def process(self, input_signal: np.ndarray, context: dict[str, Any]) -> BlockResult:
-        deg_key = f"{self.instance_id}_phase_noise_deg"
-        seed_key = f"{self.instance_id}_seed"
-
-        phase_deg = float(st.session_state.get(deg_key, self.controls.get("phase_noise_deg", 0)))
-        seed_val = int(st.session_state.get(seed_key, self.controls.get("seed", 1234)))
+        phase_deg = float(self.get_param("phase_noise_deg", 0.0))
+        seed_val = int(self.get_param("seed", self.seed))
 
         if phase_deg <= 0:
             output = input_signal.astype(np.complex128)
@@ -41,7 +38,7 @@ class PhaseNoiseSimpleBlock(ProcessingBlock):
 
         return BlockResult(
             output_signal=output,
-            symbols=context.get("symbols", np.array([], dtype=np.complex128)),
+            symbols=extract_symbols(output, context),
             ideal_symbols=context.get("ideal_symbols", np.array([], dtype=np.complex128)),
             freqs=context.get("freqs", np.array([], dtype=np.float64)),
             psd_db=context.get("psd_db", np.array([], dtype=np.float64)),

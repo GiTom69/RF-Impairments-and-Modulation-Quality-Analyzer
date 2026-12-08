@@ -5,7 +5,7 @@ from typing import Any
 import numpy as np
 import streamlit as st
 
-from rf_analyzer.blocks.base import BlockResult, ProcessingBlock
+from rf_analyzer.blocks.base import BlockResult, ProcessingBlock, extract_symbols
 from rf_analyzer.blocks.registry import BLOCK_REGISTRY
 
 
@@ -18,12 +18,11 @@ class IQPhaseMismatchBlock(ProcessingBlock):
 
     def __init__(self, instance_id: str | None = None, seed: int = 1234) -> None:
         super().__init__(instance_id=instance_id, seed=seed)
-        self.controls = {"phase_mismatch_deg": 0}
+        self.controls = {"phase_mismatch_deg": 0.0}
 
     # ------------------------------------------------------------------
     def process(self, input_signal: np.ndarray, context: dict[str, Any]) -> BlockResult:
-        key = f"{self.instance_id}_phase_mismatch_deg"
-        phase_deg = float(st.session_state.get(key, self.controls.get("phase_mismatch_deg", 0)))
+        phase_deg = float(self.get_param("phase_mismatch_deg", 0.0))
 
         phi = np.deg2rad(phase_deg)
         i_out = input_signal.real
@@ -32,7 +31,7 @@ class IQPhaseMismatchBlock(ProcessingBlock):
 
         return BlockResult(
             output_signal=output,
-            symbols=context.get("symbols", np.array([], dtype=np.complex128)),
+            symbols=extract_symbols(output, context),
             ideal_symbols=context.get("ideal_symbols", np.array([], dtype=np.complex128)),
             freqs=context.get("freqs", np.array([], dtype=np.float64)),
             psd_db=context.get("psd_db", np.array([], dtype=np.float64)),
@@ -43,12 +42,12 @@ class IQPhaseMismatchBlock(ProcessingBlock):
     def render_controls(self) -> None:
         key = f"{self.instance_id}_phase_mismatch_deg"
         if key not in st.session_state:
-            st.session_state[key] = self.controls.get("phase_mismatch_deg", 0)
+            st.session_state[key] = float(self.controls.get("phase_mismatch_deg", 0.0))
         st.slider(
             "Phase Mismatch (deg)",
-            min_value=0,
-            max_value=90,
-            step=1,
+            min_value=-45.0,
+            max_value=45.0,
+            step=0.5,
             key=key,
         )
 

@@ -5,7 +5,7 @@ from typing import Any
 import numpy as np
 import streamlit as st
 
-from rf_analyzer.blocks.base import BlockResult, ProcessingBlock
+from rf_analyzer.blocks.base import BlockResult, ProcessingBlock, extract_symbols
 from rf_analyzer.blocks.registry import BLOCK_REGISTRY
 
 
@@ -29,10 +29,8 @@ class PANonlinearitySimpleBlock(ProcessingBlock):
 
     # ------------------------------------------------------------------
     def process(self, input_signal: np.ndarray, context: dict[str, Any]) -> BlockResult:
-        key = f"{self.instance_id}_pa_1dbcp_dbm"
-        pm_key = f"{self.instance_id}_am_pm_deg"
-        p1dbcp_db = float(st.session_state.get(key, self.controls.get("pa_1dbcp_dbm", 0.0)))
-        am_pm_deg = float(st.session_state.get(pm_key, self.controls.get("am_pm_deg", 0.0)))
+        p1dbcp_db = float(self.get_param("pa_1dbcp_dbm", 0.0))
+        am_pm_deg = float(self.get_param("am_pm_deg", 0.0))
 
         a_1db = max(10.0 ** (p1dbcp_db / 20.0), 1e-9)
         a_sat = a_1db / _TANH_P1DB_FACTOR
@@ -48,11 +46,10 @@ class PANonlinearitySimpleBlock(ProcessingBlock):
             output = output * np.exp(1j * phase_shift)
 
         output = output.astype(np.complex128)
-        sps = max(int(context.get("samples_per_symbol", 1)), 1)
 
         return BlockResult(
             output_signal=output,
-            symbols=output[::sps],
+            symbols=extract_symbols(output, context),
             ideal_symbols=context.get("ideal_symbols", np.array([], dtype=np.complex128)),
             freqs=context.get("freqs", np.array([], dtype=np.float64)),
             psd_db=context.get("psd_db", np.array([], dtype=np.float64)),

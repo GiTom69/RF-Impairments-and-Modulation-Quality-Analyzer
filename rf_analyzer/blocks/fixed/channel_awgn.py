@@ -5,7 +5,7 @@ from typing import Any
 import numpy as np
 import streamlit as st
 
-from rf_analyzer.blocks.base import BlockResult, ProcessingBlock
+from rf_analyzer.blocks.base import BlockResult, ProcessingBlock, extract_symbols
 from rf_analyzer.blocks.registry import BLOCK_REGISTRY
 
 
@@ -21,8 +21,7 @@ class ChannelAWGNBlock(ProcessingBlock):
         self.controls = {"snr_db": 20}
 
     def process(self, input_signal: np.ndarray, context: dict[str, Any]) -> BlockResult:
-        snr_key = f"{self.instance_id}_snr_db"
-        snr_db = float(st.session_state.get(snr_key, self.controls.get("snr_db", 20)))
+        snr_db = float(self.get_param("snr_db", 20))
 
         rng = np.random.default_rng(int(self.seed))
         signal_power = np.mean(np.abs(input_signal) ** 2) if input_signal.size else 0.0
@@ -37,7 +36,7 @@ class ChannelAWGNBlock(ProcessingBlock):
 
         return BlockResult(
             output_signal=output,
-            symbols=context.get("ideal_symbols", np.array([], dtype=np.complex128)),
+            symbols=extract_symbols(output, context),
             ideal_symbols=context.get("ideal_symbols", np.array([], dtype=np.complex128)),
             freqs=np.array([], dtype=np.float64),
             psd_db=np.array([], dtype=np.float64),

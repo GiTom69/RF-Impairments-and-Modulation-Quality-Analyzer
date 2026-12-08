@@ -5,7 +5,7 @@ from typing import Any
 import numpy as np
 import streamlit as st
 
-from rf_analyzer.blocks.base import BlockResult, ProcessingBlock
+from rf_analyzer.blocks.base import BlockResult, ProcessingBlock, extract_symbols
 from rf_analyzer.blocks.registry import BLOCK_REGISTRY
 
 
@@ -30,19 +30,16 @@ class ADCQuantizerBlock(ProcessingBlock):
         self.controls = {"adc_bits": 12, "full_scale": 2.0}
 
     def process(self, input_signal: np.ndarray, context: dict[str, Any]) -> BlockResult:
-        bits_key = f"{self.instance_id}_adc_bits"
-        fs_key = f"{self.instance_id}_full_scale"
-        adc_bits = int(st.session_state.get(bits_key, self.controls.get("adc_bits", 12)))
-        full_scale = float(st.session_state.get(fs_key, self.controls.get("full_scale", 2.0)))
+        adc_bits = int(self.get_param("adc_bits", 12))
+        full_scale = float(self.get_param("full_scale", 2.0))
 
         real_q = _quantize_array(input_signal.real, adc_bits, full_scale=full_scale)
         imag_q = _quantize_array(input_signal.imag, adc_bits, full_scale=full_scale)
         output = (real_q + 1j * imag_q).astype(np.complex128)
-        sps = max(int(context.get("samples_per_symbol", 1)), 1)
 
         return BlockResult(
             output_signal=output,
-            symbols=output[::sps],
+            symbols=extract_symbols(output, context),
             ideal_symbols=context.get("ideal_symbols", np.array([], dtype=np.complex128)),
             freqs=np.array([], dtype=np.float64),
             psd_db=np.array([], dtype=np.float64),
